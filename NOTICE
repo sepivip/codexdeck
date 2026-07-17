@@ -1,0 +1,31 @@
+codexdeck
+Copyright (c) 2026 Beka Zakaidze
+
+This product includes and adapts work from the following MIT-licensed projects.
+
+--------------------------------------------------------------------------------
+codex-micro-stream-deck-emulator — https://github.com/mpociot/codex-micro-stream-deck-emulator
+Copyright (c) Marcel Pociot. MIT License.
+
+The Codex Micro emulator core (JSON-RPC state machine, 64-byte HID framing,
+transports, the node-hid injection shim, the action-keycap catalogue, and the
+state→color table) is adapted from this project. The Codex Micro wire protocol
+was reverse-engineered there, clean-room, from the Work Louder device kit and the
+Codex desktop app; codexdeck reuses that documented protocol, not any OpenAI or
+Work Louder code or assets.
+
+--------------------------------------------------------------------------------
+AKP03E device stack — from the author's own `claudedeck` project.
+
+The AKP03E "CRT" protocol byte-building and the WebHID driver are reused from
+claudedeck, whose protocol was learned clean-room from the documented byte
+sequences in:
+  - mirajazz               — https://github.com/4ndv/mirajazz
+  - opendeck-akp03         — https://github.com/4ndv/opendeck-akp03
+  - mirabox-streamdock-node — https://github.com/rigor789/mirabox-streamdock-node
+
+--------------------------------------------------------------------------------
+Trademarks: "Codex", "Codex Micro", "Stream Deck", "Work Louder", and "Elgato"
+are trademarks of their respective owners. codexdeck is not affiliated with,
+endorsed by, or sponsored by OpenAI, Work Louder, or Elgato. It is an independent
+interoperability tool for owners of the relevant hardware.
