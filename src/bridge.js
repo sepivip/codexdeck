@@ -1,0 +1,51 @@
+import { CodexMicroEmulator } from "./emulator.js";
+import { Link } from "./link.js";
+import { SocketServerTransport } from "./transports/socket-server.js";
+import { Reassembler, Channel } from "./framing.js";
+
+/**
+ * @typedef {{ dir: "in"|"out", kind: "rpc"|"lighting", data: string|object, at: number }} CaptureRecord
+ */
+
+/**
+ * Wire an emulator to a named-pipe server transport and record every RPC line in
+ * both directions plus lighting frames, so the real Codex app's handshake and
+ * lighting can be captured. Transport-agnostic beyond the pipe path.
+ *
+ * @param {object} opts
+ * @param {string} opts.socketPath              pipe path (win32: \\.\pipe\name) or .sock
+ * @param {(rec: CaptureRecord) => void} [opts.onRecord]
+ * @param {object} [opts.emulatorOptions]       forwarded to CodexMicroEmulator
+ * @returns {Promise<{emulator: CodexMicroEmulator, transport: SocketServerTransport, link: Link, records: CaptureRecord[], close: () => void}>}
+ */
+export async function startBridge({ socketPath, onRecord, emulatorOptions } = {}) {
+  if (!socketPath) throw new Error("startBridge: socketPath is required");
+
+  const emulator = new CodexMicroEmulator(emulatorOptions);
+  const transport = new SocketServerTransport(socketPath);
+  /** @type {CaptureRecord[]} */
+  const records = [];
+
+  const record = (dir, kind, data) => {
+    const rec = { dir, kind, data, at: Date.now() };
+    records.push(rec);
+    if (onRecord) onRecord(rec);
+  };
+
+  // Capture inbound RPC lines (host -> device): the real handshake shapes.
+  const reasm = new Reassembler();
+  transport.on("report", (buf) => {
+    for (const { channel, message } of reasm.push(buf)) {
+      if (channel === Channel.RPC) record("in", "rpc", message);
+    }
+  });
+  // Capture outbound RPC lines (device -> host).
+  emulator.on("send", (line) => record("out", "rpc", line.replace(/\n$/, "")));
+  // Capture lighting model changes the host pushes.
+  emulator.on("lighting", (model) => record("out", "lighting", model));
+
+  const link = new Link(emulator, transport);
+  await transport.listen();
+
+  return { emulator, transport, link, records, close: () => transport.close() };
+}
