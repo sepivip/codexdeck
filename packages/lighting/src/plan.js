@@ -36,16 +36,19 @@ export function planLighting(prevSlots, nextSlots) {
     if (next !== prev) renders.push({ index: i, color: next });
   }
 
-  // Brightness: only meaningful from slots that actually carry one.
-  const live = nextSlots.filter((s) => s && typeof s.b === "number");
-  const values = [...new Set(live.map((s) => s.b))];
+  // Brightness: only meaningful from LIT slots. An OFF slot (unassigned agent
+  // slot) still carries b:0, but that's not a real brightness value -- with
+  // fewer than six active tasks the common case, letting an OFF slot's b:0
+  // win would blank the whole deck while the rest of the keys stay lit.
+  const lit = nextSlots.filter((s) => typeof s?.b === "number" && effectiveColor(s) !== OFF);
+  const values = [...new Set(lit.map((s) => s.b))];
   const diverged = values.length > 1;
 
   let brightness = null;
-  if (live.length > 0) {
-    const nextB = clampBrightness(live[0].b);
-    const prevLive = (prevSlots ?? []).filter((s) => s && typeof s.b === "number");
-    const prevB = prevLive.length > 0 ? clampBrightness(prevLive[0].b) : null;
+  if (lit.length > 0) {
+    const nextB = clampBrightness(lit[0].b);
+    const prevLit = (prevSlots ?? []).filter((s) => typeof s?.b === "number" && effectiveColor(s) !== OFF);
+    const prevB = prevLit.length > 0 ? clampBrightness(prevLit[0].b) : null;
     if (nextB !== prevB) brightness = nextB;
   }
 
