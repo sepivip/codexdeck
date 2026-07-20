@@ -527,19 +527,47 @@ if (-not (Test-Path $Exe)) { throw "ChatGPT.exe not found at $Exe" }
 $Pipe    = "\\.\pipe\$PipeName"
 $ShimLog = Join-Path $RepoRoot "shim.log"
 
-Write-Host "Codex exe : $Exe"
-Write-Host "preload   : $Preload"
-Write-Host "pipe      : $Pipe"
-Write-Host "shim log  : $ShimLog"
+# NODE_OPTIONS quoting footgun — this cost us a failed spike run. Node treats "\"
+# as an ESCAPE character inside a quoted value, so --require "C:\a\b.cjs" resolves
+# to "C:ab.cjs" -> MODULE_NOT_FOUND -> Node exits 1 -> the Electron app dies at
+# startup with no log and no window. Dropping the quotes fixes backslashes but
+# breaks any path containing a space. Forward slashes satisfy both (Node accepts
+# them on Windows), so: keep the quotes, convert the separators.
+$PreloadArg  = $Preload.Replace([char]92, [char]47)
+$NodeOptions = "--require `"$PreloadArg`""
+
+Write-Host "Codex exe    : $Exe"
+Write-Host "preload      : $Preload"
+Write-Host "NODE_OPTIONS : $NodeOptions"
+Write-Host "pipe         : $Pipe"
+Write-Host "shim log     : $ShimLog"
+
+# Prove the constructed NODE_OPTIONS actually loads the shim BEFORE using it to
+# launch anything. A malformed value makes Node exit non-zero at startup, which
+# silently kills the app — printing the value is not evidence that it works.
+$nodeCmd = Get-Command node -ErrorAction SilentlyContinue
+if ($nodeCmd) {
+  $prevNodeOptions = $env:NODE_OPTIONS
+  $env:NODE_OPTIONS = $NodeOptions
+  & node -e "0" 2>&1 | Out-Null
+  $injectionOk = ($LASTEXITCODE -eq 0)
+  [Environment]::SetEnvironmentVariable('NODE_OPTIONS', $prevNodeOptions, 'Process')
+  if (-not $injectionOk) {
+    throw "preload check FAILED: node could not load the shim via NODE_OPTIONS ($NodeOptions). Refusing to launch."
+  }
+  Write-Host "preload check: OK (node loads the shim via NODE_OPTIONS)"
+} else {
+  Write-Host "preload check: SKIPPED (node not on PATH)"
+}
 
 if ($DryRun) {
-  Write-Host "DryRun: would set process-scoped NODE_OPTIONS + CODEX_MICRO_SOCKET and launch. Not launching."
+  Write-Host "DryRun: resolved and verified only. Not closing or launching Codex."
   exit 0
 }
 
 # Process-scoped env ONLY — never User/Machine scope (a global NODE_OPTIONS would
 # make every node/npm on this machine load the preload).
-$env:NODE_OPTIONS         = "--require `"$Preload`""
+$env:NODE_OPTIONS         = $NodeOptions
 $env:CODEX_MICRO_SOCKET   = $Pipe
 $env:CODEX_MICRO_SHIM_LOG = $ShimLog
 
@@ -601,11 +629,14 @@ Expected: prints the resolved exe/pipe, closes any running Codex, relaunches it.
 
 - [ ] **Step 3: Observe GATE 1 — detection + handshake**
 
-Within ~10 s, terminal A must show inbound RPC lines. **PASS requires both:**
+Within ~10 s, terminal A must show inbound RPC lines. **PASS requires:**
 - an `[in/rpc] {…"method":"device.status"…}` (or compact `"m":"device.status"`) line, and
-- an `[in/rpc] {…"sys.version"…}` line.
+- `shim.log` (repo root) containing `node-hid patched` and `connected to bridge` — evidence
+  the app opened the device.
 
-Also confirm `shim.log` (repo root) contains `node-hid patched` and `connected to bridge`.
+Note: `sys.version` may not be requested. In the actual M-A run the app never sent it (only
+`device.status`, ×2), yet the app went on to open the device and repeatedly push lighting —
+decisive evidence the handshake succeeded. Treat `sys.version` as corroborating, not required.
 If **no** inbound lines appear, that is the M-A failure signal — the app did not detect/handshake with our emulator. Stop and report; capture `shim.log` for diagnosis.
 
 - [ ] **Step 4: Observe GATE 2 — lighting push**

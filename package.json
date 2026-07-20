@@ -1,0 +1,12 @@
+{
+  "name": "codexdeck",
+  "private": true,
+  "type": "module",
+  "description": "Present an Ajazz AKP03E to the OpenAI Codex app as a Codex Micro (Windows).",
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "test": "node --test",
+    "bridge": "node bin/bridge.js"
+  },
+  "license": "MIT"
+}

@@ -1,0 +1,73 @@
+import { CodexMicroEmulator } from "./emulator.js";
+import { Link } from "./link.js";
+import { SocketServerTransport } from "./transports/socket-server.js";
+import { Reassembler, Channel } from "./framing.js";
+
+/**
+ * @typedef {{ dir: "in"|"out", kind: "rpc"|"lighting"|"error", data: string|object, at: number }} CaptureRecord
+ */
+
+/**
+ * Wire an emulator to a named-pipe server transport and record every RPC line in
+ * both directions plus lighting frames, so the real Codex app's handshake and
+ * lighting can be captured. Transport-agnostic beyond the pipe path.
+ *
+ * @param {object} opts
+ * @param {string} opts.socketPath              pipe path (win32: \\.\pipe\name) or .sock
+ * @param {(rec: CaptureRecord) => void} [opts.onRecord]
+ * @param {object} [opts.emulatorOptions]       forwarded to CodexMicroEmulator
+ * @returns {Promise<{emulator: CodexMicroEmulator, transport: SocketServerTransport, link: Link, records: CaptureRecord[], close: () => void}>}
+ */
+export async function startBridge({ socketPath, onRecord, emulatorOptions } = {}) {
+  if (!socketPath) throw new Error("startBridge: socketPath is required");
+
+  const emulator = new CodexMicroEmulator(emulatorOptions);
+  const transport = new SocketServerTransport(socketPath);
+  /** @type {CaptureRecord[]} */
+  const records = [];
+
+  const record = (dir, kind, data) => {
+    const rec = { dir, kind, data, at: Date.now() };
+    records.push(rec);
+    if (onRecord) onRecord(rec);
+  };
+
+  // Capture inbound RPC lines (host -> device): the real handshake shapes.
+  // Reassignable (not const): reset to a fresh instance on every new
+  // connection (see the "open" handler below), so a partial frame left by a
+  // dropped client can't poison later requests.
+  let reasm = new Reassembler();
+  transport.on("report", (buf) => {
+    for (const { channel, message } of reasm.push(buf)) {
+      if (channel === Channel.RPC) record("in", "rpc", message);
+    }
+  });
+  // Capture transport-level errors (e.g. ECONNRESET/EPIPE on abrupt disconnects)
+  // instead of leaving them unhandled: EventEmitter throws on an "error" event
+  // with no listener, which would otherwise crash the bridge mid-capture.
+  transport.on("error", (err) => record("in", "error", err.message));
+  // Capture outbound RPC lines (device -> host).
+  emulator.on("send", (line) => record("out", "rpc", line.replace(/\n$/, "")));
+  // Capture lighting model changes the host pushes.
+  emulator.on("lighting", (model) => record("out", "lighting", model));
+
+  const link = new Link(emulator, transport);
+
+  // SocketServerTransport is built for reconnects (newest connection evicts
+  // the previous) and resets its own byte buffer per connection, but the
+  // character-level Reassemblers above and inside Link are otherwise created
+  // once and persist. If the app disconnects mid-message (a `thstatus` frame
+  // spans 5+ reports, so this is the common case), the leftover partial JSON
+  // poisons the buffer: brace depth never returns to 0, every later request
+  // is swallowed, and the emulator answers nothing. Reset both reassemblers
+  // on every new connection ("open" fires once per client, including the
+  // first).
+  transport.on("open", () => {
+    reasm = new Reassembler();
+    link.reassembler = new Reassembler();
+  });
+
+  await transport.listen();
+
+  return { emulator, transport, link, records, close: () => transport.close() };
+}

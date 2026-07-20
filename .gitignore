@@ -11,6 +11,8 @@ build/
 *.log
 shim.log
 codex-micro-*.sock
+# default bridge capture output (bin/bridge.js); captures/ artifacts are committed intentionally
+/capture.jsonl
 
 # env / secrets
 .env
