@@ -57,3 +57,20 @@ test("bridge captures the inbound handshake and answers", async () => {
   client.destroy();
   bridge.close();
 });
+
+test("bridge records transport errors instead of crashing", async () => {
+  const socketPath = tmpPipe();
+  const bridge = await startBridge({ socketPath });
+
+  // Node's EventEmitter throws on an "error" event with zero listeners, so if
+  // startBridge failed to attach one this emit would crash the test process
+  // instead of merely failing an assertion.
+  bridge.transport.emit("error", new Error("boom"));
+
+  const errors = bridge.records.filter((r) => r.kind === "error");
+  assert.equal(errors.length, 1);
+  assert.equal(errors[0].dir, "in");
+  assert.equal(errors[0].data, "boom");
+
+  bridge.close();
+});

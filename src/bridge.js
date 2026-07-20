@@ -4,7 +4,7 @@ import { SocketServerTransport } from "./transports/socket-server.js";
 import { Reassembler, Channel } from "./framing.js";
 
 /**
- * @typedef {{ dir: "in"|"out", kind: "rpc"|"lighting", data: string|object, at: number }} CaptureRecord
+ * @typedef {{ dir: "in"|"out", kind: "rpc"|"lighting"|"error", data: string|object, at: number }} CaptureRecord
  */
 
 /**
@@ -39,6 +39,10 @@ export async function startBridge({ socketPath, onRecord, emulatorOptions } = {}
       if (channel === Channel.RPC) record("in", "rpc", message);
     }
   });
+  // Capture transport-level errors (e.g. ECONNRESET/EPIPE on abrupt disconnects)
+  // instead of leaving them unhandled: EventEmitter throws on an "error" event
+  // with no listener, which would otherwise crash the bridge mid-capture.
+  transport.on("error", (err) => record("in", "error", err.message));
   // Capture outbound RPC lines (device -> host).
   emulator.on("send", (line) => record("out", "rpc", line.replace(/\n$/, "")));
   // Capture lighting model changes the host pushes.
