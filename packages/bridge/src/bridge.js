@@ -1,7 +1,7 @@
-import { CodexMicroEmulator } from "./emulator.js";
-import { Link } from "./link.js";
-import { SocketServerTransport } from "./transports/socket-server.js";
-import { Reassembler, Channel } from "./framing.js";
+import { CodexMicroEmulator } from "@codexdeck/emulator/emulator.js";
+import { Link } from "@codexdeck/emulator/link.js";
+import { SocketServerTransport } from "@codexdeck/emulator/transports/socket-server.js";
+import { Reassembler, Channel } from "@codexdeck/emulator/framing.js";
 
 /**
  * @typedef {{ dir: "in"|"out", kind: "rpc"|"lighting"|"error", data: string|object, at: number }} CaptureRecord

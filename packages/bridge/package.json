@@ -1,0 +1,11 @@
+{
+  "name": "@codexdeck/bridge",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/bridge.js" },
+  "bin": { "codexdeck-bridge": "./bin/bridge.js" },
+  "dependencies": { "@codexdeck/emulator": "workspace:*", "ws": "^8.18.0" },
+  "scripts": { "test": "node --test" },
+  "license": "MIT"
+}

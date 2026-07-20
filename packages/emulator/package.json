@@ -1,0 +1,17 @@
+{
+  "name": "@codexdeck/emulator",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./framing.js": "./src/framing.js",
+    "./protocol.js": "./src/protocol.js",
+    "./emulator.js": "./src/emulator.js",
+    "./link.js": "./src/link.js",
+    "./transports/socket-server.js": "./src/transports/socket-server.js",
+    "./transports/socket.js": "./src/transports/socket.js",
+    "./transports/loopback.js": "./src/transports/loopback.js"
+  },
+  "scripts": { "test": "node --test" },
+  "license": "MIT"
+}

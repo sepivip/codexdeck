@@ -6,8 +6,8 @@ import os from "node:os";
 import path from "node:path";
 
 import { startBridge } from "../src/bridge.js";
-import { encode, Reassembler, Channel, REPORT_SIZE } from "../src/framing.js";
-import { Method } from "../src/protocol.js";
+import { encode, Reassembler, Channel, REPORT_SIZE } from "@codexdeck/emulator/framing.js";
+import { Method } from "@codexdeck/emulator/protocol.js";
 
 function tmpPipe() {
   const rnd = Math.abs(Number(process.hrtime.bigint() % 1000000n));
