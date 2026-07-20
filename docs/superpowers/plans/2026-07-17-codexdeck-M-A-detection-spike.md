@@ -629,11 +629,14 @@ Expected: prints the resolved exe/pipe, closes any running Codex, relaunches it.
 
 - [ ] **Step 3: Observe GATE 1 — detection + handshake**
 
-Within ~10 s, terminal A must show inbound RPC lines. **PASS requires both:**
+Within ~10 s, terminal A must show inbound RPC lines. **PASS requires:**
 - an `[in/rpc] {…"method":"device.status"…}` (or compact `"m":"device.status"`) line, and
-- an `[in/rpc] {…"sys.version"…}` line.
+- `shim.log` (repo root) containing `node-hid patched` and `connected to bridge` — evidence
+  the app opened the device.
 
-Also confirm `shim.log` (repo root) contains `node-hid patched` and `connected to bridge`.
+Note: `sys.version` may not be requested. In the actual M-A run the app never sent it (only
+`device.status`, ×2), yet the app went on to open the device and repeatedly push lighting —
+decisive evidence the handshake succeeded. Treat `sys.version` as corroborating, not required.
 If **no** inbound lines appear, that is the M-A failure signal — the app did not detect/handshake with our emulator. Stop and report; capture `shim.log` for diagnosis.
 
 - [ ] **Step 4: Observe GATE 2 — lighting push**

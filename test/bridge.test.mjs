@@ -58,6 +58,77 @@ test("bridge captures the inbound handshake and answers", async () => {
   bridge.close();
 });
 
+test("bridge resets framing state across reconnects (a partial frame must not poison later requests)", async (t) => {
+  const socketPath = tmpPipe();
+  const bridge = await startBridge({ socketPath, emulatorOptions: { battery: 7 } });
+  let client2;
+  // Register cleanup up front (via t.after) rather than at the end of the
+  // function body: if the assertion below fails/times out, the server and
+  // sockets must still be torn down, or they keep the event loop alive and
+  // hang `node --test` instead of just failing this one test.
+  t.after(() => {
+    client2?.destroy();
+    bridge.close();
+  });
+
+  // First connection: send a PARTIAL JSON object (unterminated string, so brace
+  // depth never returns to 0), then disconnect mid-message. This mirrors the
+  // common real-world case: a multi-report `thstatus` frame cut short by the
+  // app restarting.
+  const client1 = net.createConnection(socketPath);
+  await new Promise((resolve, reject) => {
+    client1.once("connect", resolve);
+    client1.once("error", reject);
+  });
+
+  const full = JSON.stringify({ method: Method.DEVICE_STATUS, id: 1, params: { note: "x".repeat(120) } });
+  const truncated = full.slice(0, full.length - 10); // cuts into the string body; never closes
+  for (const report of encode(truncated, Channel.RPC)) {
+    client1.write(report);
+  }
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  client1.destroy();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+
+  // Reconnect. SocketServerTransport treats this as a brand-new client and
+  // emits "open" — the bridge must reset its Reassemblers here, or the
+  // leftover partial JSON from client1 leaves brace-depth > 0 forever and
+  // every subsequent request is silently swallowed.
+  client2 = net.createConnection(socketPath);
+  await new Promise((resolve, reject) => {
+    client2.once("connect", resolve);
+    client2.once("error", reject);
+  });
+
+  const reasm = new Reassembler();
+  let rx = Buffer.alloc(0);
+  const responded = new Promise((resolve) => {
+    client2.on("data", (chunk) => {
+      rx = Buffer.concat([rx, chunk]);
+      while (rx.length >= REPORT_SIZE) {
+        const frame = Buffer.from(rx.subarray(0, REPORT_SIZE));
+        rx = rx.subarray(REPORT_SIZE);
+        for (const { channel, message } of reasm.push(frame)) {
+          if (channel === Channel.RPC) resolve(JSON.parse(message));
+        }
+      }
+    });
+  });
+
+  for (const report of encode(JSON.stringify({ method: Method.DEVICE_STATUS, id: 42 }), Channel.RPC)) {
+    client2.write(report);
+  }
+
+  const res = await Promise.race([
+    responded,
+    new Promise((_, reject) =>
+      setTimeout(() => reject(new Error("timed out: device.status after reconnect was not answered")), 1000),
+    ),
+  ]);
+  assert.equal(res.id, 42);
+  assert.equal(res.result.battery, 7);
+});
+
 test("bridge records transport errors instead of crashing", async () => {
   const socketPath = tmpPipe();
   const bridge = await startBridge({ socketPath });

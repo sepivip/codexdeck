@@ -42,10 +42,21 @@ Write-Host "shim log     : $ShimLog"
 $nodeCmd = Get-Command node -ErrorAction SilentlyContinue
 if ($nodeCmd) {
   $prevNodeOptions = $env:NODE_OPTIONS
-  $env:NODE_OPTIONS = $NodeOptions
-  & node -e "0" 2>&1 | Out-Null
-  $injectionOk = ($LASTEXITCODE -eq 0)
-  [Environment]::SetEnvironmentVariable('NODE_OPTIONS', $prevNodeOptions, 'Process')
+  $injectionOk = $false
+  # try/catch/finally so the restore ALWAYS runs, even if `node` throws a
+  # terminating error (PS 7.4+ native-command error handling + our own
+  # $ErrorActionPreference = "Stop" would otherwise skip straight past the
+  # restore line, leaving NODE_OPTIONS contaminating the caller's shell — the
+  # exact failure mode this check exists to prevent).
+  try {
+    $env:NODE_OPTIONS = $NodeOptions
+    & node -e "0" 2>&1 | Out-Null
+    $injectionOk = ($LASTEXITCODE -eq 0)
+  } catch {
+    $injectionOk = $false
+  } finally {
+    [Environment]::SetEnvironmentVariable('NODE_OPTIONS', $prevNodeOptions, 'Process')
+  }
   if (-not $injectionOk) {
     throw "preload check FAILED: node could not load the shim via NODE_OPTIONS ($NodeOptions). Refusing to launch."
   }
@@ -65,12 +76,25 @@ $env:NODE_OPTIONS         = $NodeOptions
 $env:CODEX_MICRO_SOCKET   = $Pipe
 $env:CODEX_MICRO_SHIM_LOG = $ShimLog
 
+# Narrow "processes named ChatGPT" down to the resolved Codex MSIX exe only —
+# `Get-Process ChatGPT` alone matches ANY process with that name, not just the
+# one we resolved above. `.Path` can throw (access-denied) for processes we
+# don't own; treat those as non-matches rather than letting the exception
+# propagate.
+function Get-CodexProcesses {
+  Get-Process ChatGPT -ErrorAction SilentlyContinue | Where-Object {
+    $procPath = $null
+    try { $procPath = $_.Path } catch { $procPath = $null }
+    $procPath -and ($procPath -ieq $Exe)
+  }
+}
+
 Write-Host ""
 Write-Host "Make sure the bridge is running first:  node bin/bridge.js"
 Write-Host "Closing any running Codex..."
-Get-Process ChatGPT -ErrorAction SilentlyContinue | ForEach-Object { $null = $_.CloseMainWindow() }
+Get-CodexProcesses | ForEach-Object { $null = $_.CloseMainWindow() }
 Start-Sleep -Seconds 4
-$left = Get-Process ChatGPT -ErrorAction SilentlyContinue
+$left = Get-CodexProcesses
 if ($left) { $left | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 2 }
 
 Write-Host "Launching Codex with the shim injected..."

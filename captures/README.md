@@ -9,6 +9,14 @@ emulator over `\\.\pipe\codex-micro-vhid`.
   `in` = host→device (what the app sent us), `out` = device→host (our replies) plus
   the emulator's derived `lighting` model.
 
+> **Ordering caveat:** this file was written by the bridge's old per-record
+> `appendFile` writer, whose writes were fire-and-forget and unordered — on-disk
+> line order here does **not** reliably match emission order (we confirmed two
+> effect-before-cause inversions). If you need chronological order, sort by the
+> `at` field rather than trusting line order. `bin/bridge.js` now writes through
+> a single ordered append-mode stream, so captures taken after that fix are
+> already in emission order.
+
 ## Gates
 
 **GATE 1 — detection + handshake: PASS (with one caveat, see below).**

@@ -33,7 +33,10 @@ export async function startBridge({ socketPath, onRecord, emulatorOptions } = {}
   };
 
   // Capture inbound RPC lines (host -> device): the real handshake shapes.
-  const reasm = new Reassembler();
+  // Reassignable (not const): reset to a fresh instance on every new
+  // connection (see the "open" handler below), so a partial frame left by a
+  // dropped client can't poison later requests.
+  let reasm = new Reassembler();
   transport.on("report", (buf) => {
     for (const { channel, message } of reasm.push(buf)) {
       if (channel === Channel.RPC) record("in", "rpc", message);
@@ -49,6 +52,21 @@ export async function startBridge({ socketPath, onRecord, emulatorOptions } = {}
   emulator.on("lighting", (model) => record("out", "lighting", model));
 
   const link = new Link(emulator, transport);
+
+  // SocketServerTransport is built for reconnects (newest connection evicts
+  // the previous) and resets its own byte buffer per connection, but the
+  // character-level Reassemblers above and inside Link are otherwise created
+  // once and persist. If the app disconnects mid-message (a `thstatus` frame
+  // spans 5+ reports, so this is the common case), the leftover partial JSON
+  // poisons the buffer: brace depth never returns to 0, every later request
+  // is swallowed, and the emulator answers nothing. Reset both reassemblers
+  // on every new connection ("open" fires once per client, including the
+  // first).
+  transport.on("open", () => {
+    reasm = new Reassembler();
+    link.reassembler = new Reassembler();
+  });
+
   await transport.listen();
 
   return { emulator, transport, link, records, close: () => transport.close() };
