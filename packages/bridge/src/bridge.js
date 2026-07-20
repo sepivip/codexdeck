@@ -16,9 +16,10 @@ import { Reassembler, Channel } from "@codexdeck/emulator/framing.js";
  * @param {string} opts.socketPath              pipe path (win32: \\.\pipe\name) or .sock
  * @param {(rec: CaptureRecord) => void} [opts.onRecord]
  * @param {object} [opts.emulatorOptions]       forwarded to CodexMicroEmulator
+ * @param {object} [opts.channel]               Channel (spec §4) to broadcast lighting/codex state on; additive, no-op if omitted
  * @returns {Promise<{emulator: CodexMicroEmulator, transport: SocketServerTransport, link: Link, records: CaptureRecord[], close: () => void}>}
  */
-export async function startBridge({ socketPath, onRecord, emulatorOptions } = {}) {
+export async function startBridge({ socketPath, onRecord, emulatorOptions, channel } = {}) {
   if (!socketPath) throw new Error("startBridge: socketPath is required");
 
   const emulator = new CodexMicroEmulator(emulatorOptions);
@@ -50,6 +51,20 @@ export async function startBridge({ socketPath, onRecord, emulatorOptions } = {}
   emulator.on("send", (line) => record("out", "rpc", line.replace(/\n$/, "")));
   // Capture lighting model changes the host pushes.
   emulator.on("lighting", (model) => record("out", "lighting", model));
+
+  // Broadcast every lighting frame to the deck page (Channel, spec §4).
+  if (channel) {
+    emulator.on("lighting", (model) =>
+      channel.broadcast({
+        type: "lighting",
+        slots: model.slots,
+        keys: model.keys,
+        ambient: model.ambient,
+      }),
+    );
+    transport.on("open", () => channel.broadcast({ type: "codex", connected: true }));
+    transport.on("client-close", () => channel.broadcast({ type: "codex", connected: false }));
+  }
 
   const link = new Link(emulator, transport);
 
