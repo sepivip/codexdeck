@@ -29,6 +29,8 @@ importers:
 
   packages/emulator: {}
 
+  packages/lighting: {}
+
   packages/protocol:
     devDependencies:
       vitest:
