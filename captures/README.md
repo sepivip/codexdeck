@@ -74,6 +74,31 @@ The colors the app pushed decode exactly to the palette derived from research
 No `v.oai.hid` / `v.oai.rad` input frames — M-A has no AKP03E attached and sent no
 input. The input path is M-B1/M-C.
 
+## Second capture — `2026-07-20-M-A-verify.jsonl` (104 records)
+
+Post-merge verification run on the fixed bridge (ordered append stream). Confirms the
+whole loop still works and, unlike the first capture, is **written in emission order**
+(verified: 0 out-of-order records by `at`).
+
+This run also surfaced the most consequential protocol finding so far:
+
+### `b` (brightness) is a float, and the app animates it frame-by-frame over the wire
+
+Observed values across the run: `0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1` —
+arriving as a continuous ramp down to `0` and back up (`1 → 0.8 → 0.7 → … → 0 → 0.1 →
+0.3 → … → 1`). That is the **auto-dim breathing effect driven host-side**: the app pushes
+each animation frame as its own `v.oai.thstatus` RPC rather than delegating to firmware
+via the `e` (effect) field.
+
+**Implication for M-B (important):** the AKP03E backend will receive a *high-rate stream*
+of lighting frames, not occasional state changes. Re-encoding six 60×60 JPEGs and pushing
+them over HID per frame will not keep up. The backend must coalesce/throttle, and should
+distinguish **colour** changes (need a re-render) from **brightness-only** changes (which
+should map to the deck's own brightness command, `LIG`, or be dropped).
+
+Also confirmed here: `device.status` is **polled repeatedly** (5× in this window), and
+`sys.version` was again never requested.
+
 ## Reproducing
 
 ```powershell
