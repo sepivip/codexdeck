@@ -26,34 +26,63 @@ let deckSlots: (SlotState | null)[] | null = null;
 let lastSlots: (SlotState | null)[] | null = null;
 
 // --- Deck-write serialisation --------------------------------------------------
-// requestAnimationFrame coalesces *scheduling* -- it collapses a burst of Channel
-// messages into "apply at most once per animation frame" -- but rAF fires on its own
-// ~60Hz clock regardless of whether the previous frame's apply() has resolved. apply()
-// awaits a sequence of deck.setKeyImage/setBrightness calls, so without a guard a
-// slow-to-resolve apply() and a freshly-scheduled one could both be mid-flight at once,
-// interleaving writes to the same HID device. The spec is explicit that the AKP03E
-// requires serialised writes, so `applyChain` chains every apply() onto the settlement
-// of the previous one. Only the latest `pending` frame survives a coalescing window, so
-// the chain never grows faster than one link per animation frame.
+// Two separate jobs here.
+//
+// 1. COALESCING. The app streams one lighting frame per auto-dim animation step, so we
+//    collapse a burst into "apply at most once per window" and keep only the newest.
+//    This deliberately uses setTimeout, NOT requestAnimationFrame: Chrome *pauses rAF
+//    entirely in a hidden tab*, which froze the deck permanently the moment the page was
+//    backgrounded (the scheduled flag stayed set and no callback ever ran). claudedeck's
+//    design spec called this out -- "rendering is event-driven (render on state change,
+//    not a render loop) so background-tab throttling is a non-issue" -- and reaching for
+//    rAF reintroduced exactly the problem that principle avoids. Timers are still
+//    throttled when hidden (~1Hz, less after long hiding), so the deck degrades to slow
+//    updates rather than freezing. A visible page is the supported configuration; the
+//    real fix is the M-F Electron shell, where `backgroundThrottling: false` removes the
+//    limitation outright.
+//
+// 2. SERIALISATION. apply() awaits a sequence of deck writes, and the AKP03E requires
+//    serialised writes, so `applyChain` chains each apply() onto the settlement of the
+//    previous one. `.catch()` is essential: a single rejected link would otherwise
+//    poison the chain and silently kill every future update.
+const COALESCE_MS = 16;
 let applyChain: Promise<void> = Promise.resolve();
 let pending: (SlotState | null)[] | null = null;
-let rafScheduled = false;
+let flushTimer: ReturnType<typeof setTimeout> | null = null;
 
 function enqueueApply(slots: (SlotState | null)[]): void {
-  applyChain = applyChain.then(() => apply(slots));
+  applyChain = applyChain
+    .then(() => apply(slots))
+    .catch((err) => log(`apply failed: ${(err as Error).message}`));
+}
+
+function flushPending(): void {
+  if (flushTimer !== null) {
+    clearTimeout(flushTimer);
+    flushTimer = null;
+  }
+  const next = pending;
+  pending = null;
+  if (next) enqueueApply(next);
 }
 
 function schedule(slots: (SlotState | null)[]) {
   pending = slots;
-  if (rafScheduled) return;
-  rafScheduled = true;
-  requestAnimationFrame(() => {
-    rafScheduled = false;
-    const next = pending;
-    pending = null;
-    if (next) enqueueApply(next);
-  });
+  if (flushTimer !== null) return;
+  flushTimer = setTimeout(flushPending, COALESCE_MS);
 }
+
+// Returning to the tab must resync immediately rather than waiting for the next frame:
+// while hidden, timer throttling means the deck may be showing stale state.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') {
+    if (pending) flushPending();
+    else if (lastSlots) {
+      deckSlots = null; // force a full repaint -- we can't trust what the deck shows
+      enqueueApply(lastSlots);
+    }
+  }
+});
 
 async function apply(next: (SlotState | null)[]) {
   lastSlots = next;
