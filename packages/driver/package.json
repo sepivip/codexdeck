@@ -1,0 +1,7 @@
+{
+  "name": "@claudedeck/driver", "version": "0.0.0", "type": "module",
+  "main": "src/index.ts", "types": "src/index.ts",
+  "dependencies": { "@claudedeck/protocol": "workspace:*" },
+  "scripts": { "test": "vitest run" },
+  "devDependencies": { "vitest": "^2.1.0" }
+}

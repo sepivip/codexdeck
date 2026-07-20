@@ -42,6 +42,13 @@ sequences in:
   - opendeck-akp03         — https://github.com/4ndv/opendeck-akp03
   - mirabox-streamdock-node — https://github.com/rigor789/mirabox-streamdock-node
 
+`packages/protocol` and `packages/driver` are copied verbatim from claudedeck
+(same author, MIT-licensed), retaining their `@claudedeck/protocol` and
+`@claudedeck/driver` package names. Their source, tests, and fixtures are
+byte-identical to the claudedeck originals; only each package's `package.json`
+gained a local `test` script and `vitest` devDependency so the vendored tests
+run standalone in this workspace.
+
 --------------------------------------------------------------------------------
 Trademarks: "Codex", "Codex Micro", "Stream Deck", "Work Louder", and "Elgato"
 are trademarks of their respective owners. codexdeck is not affiliated with,
