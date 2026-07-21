@@ -1,7 +1,7 @@
-import { CodexMicroEmulator } from "./emulator.js";
-import { Link } from "./link.js";
-import { SocketServerTransport } from "./transports/socket-server.js";
-import { Reassembler, Channel } from "./framing.js";
+import { CodexMicroEmulator } from "@codexdeck/emulator/emulator.js";
+import { Link } from "@codexdeck/emulator/link.js";
+import { SocketServerTransport } from "@codexdeck/emulator/transports/socket-server.js";
+import { Reassembler, Channel } from "@codexdeck/emulator/framing.js";
 
 /**
  * @typedef {{ dir: "in"|"out", kind: "rpc"|"lighting"|"error", data: string|object, at: number }} CaptureRecord
@@ -16,9 +16,10 @@ import { Reassembler, Channel } from "./framing.js";
  * @param {string} opts.socketPath              pipe path (win32: \\.\pipe\name) or .sock
  * @param {(rec: CaptureRecord) => void} [opts.onRecord]
  * @param {object} [opts.emulatorOptions]       forwarded to CodexMicroEmulator
+ * @param {object} [opts.channel]               Channel (spec §4) to broadcast lighting/codex state on; additive, no-op if omitted
  * @returns {Promise<{emulator: CodexMicroEmulator, transport: SocketServerTransport, link: Link, records: CaptureRecord[], close: () => void}>}
  */
-export async function startBridge({ socketPath, onRecord, emulatorOptions } = {}) {
+export async function startBridge({ socketPath, onRecord, emulatorOptions, channel } = {}) {
   if (!socketPath) throw new Error("startBridge: socketPath is required");
 
   const emulator = new CodexMicroEmulator(emulatorOptions);
@@ -50,6 +51,42 @@ export async function startBridge({ socketPath, onRecord, emulatorOptions } = {}
   emulator.on("send", (line) => record("out", "rpc", line.replace(/\n$/, "")));
   // Capture lighting model changes the host pushes.
   emulator.on("lighting", (model) => record("out", "lighting", model));
+
+  // Broadcast lighting + Codex-attached state to the deck page(s) (Channel, spec §4),
+  // AND remember the latest so a page that connects mid-session (e.g. after a reload)
+  // is synced immediately rather than sitting on stale/"unknown" state until the next
+  // transition — which may never come while Codex is idle.
+  if (channel) {
+    let codexConnected = false;
+    /** @type {object|null} */ let lastLighting = null;
+
+    emulator.on("lighting", (model) => {
+      lastLighting = { type: "lighting", slots: model.slots, keys: model.keys, ambient: model.ambient };
+      channel.broadcast(lastLighting);
+    });
+    transport.on("open", () => {
+      codexConnected = true;
+      channel.broadcast({ type: "codex", connected: true });
+    });
+    transport.on("client-close", () => {
+      // "Newest connection wins": when Codex crashes and reconnects, the transport
+      // destroys the old socket and emits "open" synchronously, but the OLD socket's
+      // "close" (this event) fires a tick later. Treat it as a real disconnect only
+      // when no client is currently active — otherwise a fast crash+reconnect would
+      // wrongly mark Codex detached for the rest of the process, and every page that
+      // later connects via onConnect would be told "detached" while the deck is live.
+      if (transport.client !== null) return;
+      codexConnected = false;
+      lastLighting = null; // don't replay pre-disconnect colours to a page that connects later
+      channel.broadcast({ type: "codex", connected: false });
+    });
+
+    // Sync current state to each newly-connected page.
+    channel.onConnect?.((send) => {
+      send({ type: "codex", connected: codexConnected });
+      if (lastLighting) send(lastLighting);
+    });
+  }
 
   const link = new Link(emulator, transport);
 

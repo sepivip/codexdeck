@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head><meta charset="utf-8" /><title>codexdeck</title></head>
+  <body style="font-family:system-ui;background:#0d0d0f;color:#eee;padding:24px">
+    <h1 style="font-size:18px">codexdeck</h1>
+    <p>
+      <button id="connect-deck">Connect deck</button>
+      <span id="deck-state">deck: disconnected</span>
+      &nbsp;|&nbsp;
+      <span id="bridge-state">bridge: disconnected</span>
+      &nbsp;|&nbsp;
+      <span id="codex-state">codex: unknown</span>
+    </p>
+    <p style="font-size:12px;color:#f0a020;max-width:64ch;line-height:1.5">
+      ⚠ Keep this page visible. Browsers throttle background tabs, so a hidden tab
+      updates the deck slowly. Pin it or give it its own window. The Electron shell
+      (M-F) removes this limitation entirely.
+    </p>
+    <pre id="log" style="font-size:12px;line-height:1.4;max-height:60vh;overflow:auto"></pre>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

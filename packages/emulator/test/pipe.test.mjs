@@ -13,7 +13,7 @@ import { encode, Reassembler, Channel } from "../src/framing.js";
 import { Method } from "../src/protocol.js";
 
 const require = createRequire(import.meta.url);
-const shim = require("../shim/patch.cjs");
+const shim = require("../../../shim/patch.cjs");
 
 function tmpPipe() {
   const rnd = Math.abs(Number(process.hrtime.bigint() % 1000000n));
