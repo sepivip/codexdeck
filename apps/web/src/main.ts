@@ -1,8 +1,9 @@
-import { Deck, WebHidTransport } from '@claudedeck/driver';
+import { Deck, WebHidTransport, type Transport } from '@claudedeck/driver';
 import { KEY_COUNT } from '@claudedeck/protocol';
 import { planLighting } from '@codexdeck/lighting';
 import { connectWsChannel, type SlotState } from './channel-ws.js';
 import { renderAgentTile } from './tiles.js';
+import { adoptGrantedDeck } from './adopt-transport.js';
 
 // import.meta.env types require pulling in vite/client, which this tsconfig
 // deliberately doesn't reference (see plan Task 5 review notes) — a plain
@@ -101,26 +102,58 @@ async function apply(next: (SlotState | null)[]) {
   }
 }
 
+// Shared connect path for both entry points (the button and silent adoption).
+async function useDeck(transport: Transport): Promise<void> {
+  deck = new Deck(transport);
+  await deck.wake();
+  await deck.setBrightness(100);
+  await deck.clearAll();
+  $('deck-state').textContent = `deck: connected (${KEY_COUNT} keys)`;
+  log('deck connected');
+  // The deck was just physically wiped, so our bookkeeping of what it shows must be
+  // wiped too -- otherwise a replay frame identical to the pre-connect state would
+  // diff to "no changes" and leave the freshly-cleared keys blank. Route the replay
+  // through the same serialised path as live frames rather than calling apply()
+  // directly, so it can't race a Channel message that arrives in the same tick.
+  deckSlots = null;
+  if (lastSlots) enqueueApply(lastSlots);
+}
+
+// First-run / re-grant path: requestDevice() needs a user gesture, so it stays on
+// the button. After the first grant, the load-time adopt below makes this unnecessary.
 $('connect-deck').addEventListener('click', async () => {
   try {
-    const transport = await WebHidTransport.open(); // requires a user gesture
-    deck = new Deck(transport);
-    await deck.wake();
-    await deck.setBrightness(100);
-    await deck.clearAll();
-    $('deck-state').textContent = `deck: connected (${KEY_COUNT} keys)`;
-    log('deck connected');
-    // The deck was just physically wiped, so our bookkeeping of what it shows must be
-    // wiped too -- otherwise a replay frame identical to the pre-connect state would
-    // diff to "no changes" and leave the freshly-cleared keys blank. Route the replay
-    // through the same serialised path as live frames rather than calling apply()
-    // directly, so it can't race a Channel message that arrives in the same tick.
-    deckSlots = null;
-    if (lastSlots) enqueueApply(lastSlots);
+    await useDeck(await WebHidTransport.open());
   } catch (err) {
     log(`deck connect failed: ${(err as Error).message}`);
   }
 });
+
+// Silent reconnect on load: if the deck was granted before, adopt it with no prompt.
+async function tryAdopt(reason: string): Promise<void> {
+  if (deck) return; // already connected
+  try {
+    const transport = await adoptGrantedDeck();
+    if (transport) {
+      log(`deck auto-reconnected (${reason})`);
+      await useDeck(transport);
+    }
+  } catch (err) {
+    log(`auto-reconnect failed: ${(err as Error).message}`);
+  }
+}
+
+// Re-adopt when the granted deck is plugged back in (unplug clears `deck` via onclose).
+if ('hid' in navigator) {
+  navigator.hid.addEventListener('connect', () => void tryAdopt('device plugged in'));
+  navigator.hid.addEventListener('disconnect', () => {
+    deck = null;
+    deckSlots = null;
+    $('deck-state').textContent = 'deck: disconnected';
+    log('deck unplugged');
+  });
+}
+void tryAdopt('page load');
 
 const channel = connectWsChannel(`ws://127.0.0.1:${CHANNEL_PORT}`);
 channel.onOpen(() => { $('bridge-state').textContent = 'bridge: connected'; log('bridge connected'); });
