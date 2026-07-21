@@ -52,18 +52,32 @@ export async function startBridge({ socketPath, onRecord, emulatorOptions, chann
   // Capture lighting model changes the host pushes.
   emulator.on("lighting", (model) => record("out", "lighting", model));
 
-  // Broadcast every lighting frame to the deck page (Channel, spec §4).
+  // Broadcast lighting + Codex-attached state to the deck page(s) (Channel, spec §4),
+  // AND remember the latest so a page that connects mid-session (e.g. after a reload)
+  // is synced immediately rather than sitting on stale/"unknown" state until the next
+  // transition — which may never come while Codex is idle.
   if (channel) {
-    emulator.on("lighting", (model) =>
-      channel.broadcast({
-        type: "lighting",
-        slots: model.slots,
-        keys: model.keys,
-        ambient: model.ambient,
-      }),
-    );
-    transport.on("open", () => channel.broadcast({ type: "codex", connected: true }));
-    transport.on("client-close", () => channel.broadcast({ type: "codex", connected: false }));
+    let codexConnected = false;
+    /** @type {object|null} */ let lastLighting = null;
+
+    emulator.on("lighting", (model) => {
+      lastLighting = { type: "lighting", slots: model.slots, keys: model.keys, ambient: model.ambient };
+      channel.broadcast(lastLighting);
+    });
+    transport.on("open", () => {
+      codexConnected = true;
+      channel.broadcast({ type: "codex", connected: true });
+    });
+    transport.on("client-close", () => {
+      codexConnected = false;
+      channel.broadcast({ type: "codex", connected: false });
+    });
+
+    // Sync current state to each newly-connected page.
+    channel.onConnect?.((send) => {
+      send({ type: "codex", connected: codexConnected });
+      if (lastLighting) send(lastLighting);
+    });
   }
 
   const link = new Link(emulator, transport);

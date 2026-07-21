@@ -31,6 +31,26 @@ test("channel broadcasts to clients and delivers inbound messages", async () => 
   await server.close();
 });
 
+test("onConnect fires per new client with a client-scoped send", async () => {
+  const server = createWsChannelServer({ port: 0 });
+  const port = await server.listen();
+
+  server.onConnect((send) => send({ type: "codex", connected: true }));
+
+  // Attach the message listener synchronously at construction (before "open"), the
+  // same way the browser Channel client does — the server sends on connect, so a
+  // listener attached only after awaiting "open" would miss it.
+  const client = new WebSocket(`ws://127.0.0.1:${port}`);
+  const first = await new Promise((resolve, reject) => {
+    client.on("message", (d) => resolve(JSON.parse(d.toString())));
+    client.on("error", reject);
+  });
+  assert.deepEqual(first, { type: "codex", connected: true });
+
+  client.close();
+  await server.close();
+});
+
 test("malformed client frames are ignored, not fatal", async () => {
   const server = createWsChannelServer({ port: 0 });
   const port = await server.listen();

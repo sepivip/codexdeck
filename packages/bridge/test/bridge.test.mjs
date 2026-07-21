@@ -4,8 +4,10 @@ import assert from "node:assert/strict";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { WebSocket } from "ws";
 
 import { startBridge } from "../src/bridge.js";
+import { createWsChannelServer } from "../src/channel-ws.js";
 import { encode, Reassembler, Channel, REPORT_SIZE } from "@codexdeck/emulator/framing.js";
 import { Method } from "@codexdeck/emulator/protocol.js";
 
@@ -144,4 +146,54 @@ test("bridge records transport errors instead of crashing", async () => {
   assert.equal(errors[0].data, "boom");
 
   bridge.close();
+});
+
+test("a page connecting mid-session is synced to current codex + lighting state", async (t) => {
+  // Reproduces the real bug: the deck page reloaded WHILE Codex was already
+  // attached showed "codex: unknown" and a dark deck forever, because the bridge
+  // only announced state on transitions. A newly-connected client must get the
+  // current state immediately.
+  const socketPath = tmpPipe();
+  const channel = createWsChannelServer({ port: 0 });
+  const port = await channel.listen();
+  const bridge = await startBridge({ socketPath, channel });
+  let ws;
+  t.after(() => {
+    ws?.close();
+    bridge.close();
+    return channel.close();
+  });
+
+  // Codex attaches and pushes one lighting frame BEFORE any page is connected.
+  bridge.transport.emit("open");
+  bridge.emulator.emit("lighting", {
+    slots: [{ id: 0, c: 0x00ff4c, b: 1, e: 1, s: 0, sk: 0, sa: 0 }],
+    keys: null,
+    ambient: null,
+  });
+
+  // Now a fresh deck page connects — it must be told the current state with no
+  // new transition. Attach the message listener synchronously at construction (the
+  // way the browser Channel client does): the server sends on connect, so a listener
+  // attached only after awaiting "open" would miss those messages.
+  ws = new WebSocket(`ws://127.0.0.1:${port}`);
+  const msgs = [];
+  const gotBoth = new Promise((resolve, reject) => {
+    ws.on("message", (d) => {
+      msgs.push(JSON.parse(d.toString()));
+      if (msgs.some((m) => m.type === "codex") && msgs.some((m) => m.type === "lighting")) resolve();
+    });
+    ws.on("error", reject);
+  });
+  await Promise.race([
+    gotBoth,
+    new Promise((_, reject) =>
+      setTimeout(() => reject(new Error("timed out: new client never received current state")), 2000),
+    ),
+  ]);
+
+  const codex = msgs.find((m) => m.type === "codex");
+  const lighting = msgs.find((m) => m.type === "lighting");
+  assert.equal(codex.connected, true, "new client should learn Codex is attached");
+  assert.equal(lighting.slots[0].c, 0x00ff4c, "new client should receive the last lighting frame");
 });

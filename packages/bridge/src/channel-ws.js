@@ -11,8 +11,17 @@ export function createWsChannelServer({ port, host = "127.0.0.1" }) {
   const wss = new WebSocketServer({ port, host });
   /** @type {((msg:object)=>void)[]} */ const messageCbs = [];
   /** @type {((n:number)=>void)[]} */ const countCbs = [];
+  /** @type {((send:(msg:object)=>void)=>void)[]} */ const connectCbs = [];
 
   wss.on("connection", (ws) => {
+    // A send bound to THIS client only, so onConnect handlers can sync current
+    // state to a freshly-connected page without re-broadcasting to everyone.
+    const sendToThis = (msg) => {
+      if (ws.readyState === 1) {
+        try { ws.send(JSON.stringify(msg)); } catch { /* dropped client */ }
+      }
+    };
+    connectCbs.forEach((cb) => cb(sendToThis));
     countCbs.forEach((cb) => cb(wss.clients.size));
     ws.on("message", (raw) => {
       let msg;
@@ -45,6 +54,8 @@ export function createWsChannelServer({ port, host = "127.0.0.1" }) {
     },
     onMessage(cb) { messageCbs.push(cb); },
     onClientCount(cb) { countCbs.push(cb); },
+    /** Called per new client with a send() scoped to that client only. */
+    onConnect(cb) { connectCbs.push(cb); },
     get clientCount() { return wss.clients.size; },
     close() { return new Promise((r) => wss.close(() => r())); },
   };
