@@ -41,7 +41,10 @@ export function planLighting(prevSlots, nextSlots) {
   // fewer than six active tasks the common case, letting an OFF slot's b:0
   // win would blank the whole deck while the rest of the keys stay lit.
   const lit = nextSlots.filter((s) => typeof s?.b === "number" && effectiveColor(s) !== OFF);
-  const values = [...new Set(lit.map((s) => s.b))];
+  // Compare the CLAMPED/rounded percentages, not raw floats: two slots that round to
+  // the same 0..100 value produce identical output, so float jitter between them must
+  // not trip a spurious "diverged" warning.
+  const values = [...new Set(lit.map((s) => clampBrightness(s.b)))];
   const diverged = values.length > 1;
 
   let brightness = null;

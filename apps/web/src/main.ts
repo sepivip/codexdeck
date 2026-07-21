@@ -17,6 +17,7 @@ const log = (line: string) => {
 };
 
 let deck: Deck | null = null;
+let deckPending = false; // a connect/init sequence is queued or in flight
 
 // `deckSlots` is what the physical deck was last painted to reflect (null means
 // "unknown" -- forces every key to be treated as changed on the next apply, which is
@@ -98,24 +99,48 @@ async function apply(next: (SlotState | null)[]) {
     if (plan.brightness !== null) await deck.setBrightness(plan.brightness);
     if (plan.renders.length) log(`rendered ${plan.renders.length} key(s)`);
   } catch (err) {
+    // `deckSlots = next` above optimistically assumed the writes would land. A
+    // failed/partial write means we no longer know the deck's real state, so drop
+    // the bookkeeping to force a full repaint on the next frame — otherwise the
+    // next diff would see "no change" for a slot that was never actually written
+    // and leave it stale forever.
+    deckSlots = null;
     log(`deck write failed: ${(err as Error).message}`);
   }
 }
 
 // Shared connect path for both entry points (the button and silent adoption).
-async function useDeck(transport: Transport): Promise<void> {
-  deck = new Deck(transport);
-  await deck.wake();
-  await deck.setBrightness(100);
-  await deck.clearAll();
-  $('deck-state').textContent = `deck: connected (${KEY_COUNT} keys)`;
-  log('deck connected');
-  // The deck was just physically wiped, so our bookkeeping of what it shows must be
-  // wiped too -- otherwise a replay frame identical to the pre-connect state would
-  // diff to "no changes" and leave the freshly-cleared keys blank. Route the replay
-  // through the same serialised path as live frames rather than calling apply()
-  // directly, so it can't race a Channel message that arrives in the same tick.
-  deckSlots = null;
+function useDeck(transport: Transport): void {
+  if (deck || deckPending) return; // one connect at a time
+  deckPending = true;
+  const d = new Deck(transport);
+  // Run the connect/init writes (wake/brightness/clearAll) on the SAME serialisation
+  // chain as live lighting frames. Otherwise, because `deck` being non-null is exactly
+  // the guard apply() uses, a Channel frame arriving mid-connect would run apply()'s
+  // writes concurrently with these init writes and interleave them on the wire — and
+  // the AKP03E requires strictly serialised writes. `deck` is published only AFTER
+  // init succeeds, so until then apply() sees null and merely records state.
+  applyChain = applyChain
+    .then(async () => {
+      await d.wake();
+      await d.setBrightness(100);
+      await d.clearAll();
+      deck = d;
+      // The deck was just physically wiped, so our record of what it shows must be
+      // wiped too — else a replay frame identical to the pre-connect state would diff
+      // to "no change" and leave the freshly-cleared keys blank.
+      deckSlots = null;
+      $('deck-state').textContent = `deck: connected (${KEY_COUNT} keys)`;
+      log('deck connected');
+    })
+    .catch((err) => {
+      deck = null; // a failed init must not leave a zombie deck blocking auto-reconnect
+      log(`deck connect failed: ${(err as Error).message}`);
+    })
+    .finally(() => {
+      deckPending = false;
+    });
+  // Replay the last known frame; queued behind the init step on the same chain.
   if (lastSlots) enqueueApply(lastSlots);
 }
 
@@ -123,7 +148,8 @@ async function useDeck(transport: Transport): Promise<void> {
 // the button. After the first grant, the load-time adopt below makes this unnecessary.
 $('connect-deck').addEventListener('click', async () => {
   try {
-    await useDeck(await WebHidTransport.open());
+    const transport = await WebHidTransport.open(); // may throw if the user cancels
+    useDeck(transport);
   } catch (err) {
     log(`deck connect failed: ${(err as Error).message}`);
   }
@@ -131,13 +157,13 @@ $('connect-deck').addEventListener('click', async () => {
 
 // Silent reconnect on load: if the deck was granted before, adopt it with no prompt.
 async function tryAdopt(reason: string): Promise<void> {
-  if (deck) return; // already connected
+  if (deck || deckPending) return; // already connected or connecting
   try {
     const granted = 'hid' in navigator ? await navigator.hid.getDevices() : [];
     const transport = await adoptGrantedDeck();
     if (transport) {
       log(`deck auto-reconnected (${reason})`);
-      await useDeck(transport);
+      useDeck(transport);
     } else if (granted.length === 0) {
       // No granted device found. Either never granted (first run — click Connect), or
       // another tab/window still holds the deck (WebHID allows only one context per

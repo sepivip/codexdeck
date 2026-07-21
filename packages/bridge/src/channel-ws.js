@@ -4,11 +4,26 @@
 // touching call sites.
 import { WebSocketServer } from "ws";
 
+/** Returns true for http(s)://localhost or http(s)://127.0.0.1 origins (optional port). */
+function isLocalhostOrigin(origin) {
+  return /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
+}
+
 /**
  * @param {{port:number, host?:string}} opts  port 0 = ephemeral (tests)
  */
 export function createWsChannelServer({ port, host = "127.0.0.1" }) {
-  const wss = new WebSocketServer({ port, host });
+  const wss = new WebSocketServer({
+    port,
+    host,
+    // Block cross-origin WS upgrades. The server binds to 127.0.0.1, but browsers do
+    // NOT apply CORS to WebSocket connections, so without this any web page the user
+    // has open could connect and read live Codex lighting/state (and, once input is
+    // wired in a later milestone, inject synthetic keystrokes). Browsers always send
+    // Origin; non-browser clients (node ws, our tests) send none — allow those so
+    // existing tooling is unaffected. Same guard as claudedeck's bridge (c671417).
+    verifyClient: ({ origin }) => !origin || isLocalhostOrigin(origin),
+  });
   /** @type {((msg:object)=>void)[]} */ const messageCbs = [];
   /** @type {((n:number)=>void)[]} */ const countCbs = [];
   /** @type {((send:(msg:object)=>void)=>void)[]} */ const connectCbs = [];

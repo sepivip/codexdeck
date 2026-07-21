@@ -69,7 +69,15 @@ export async function startBridge({ socketPath, onRecord, emulatorOptions, chann
       channel.broadcast({ type: "codex", connected: true });
     });
     transport.on("client-close", () => {
+      // "Newest connection wins": when Codex crashes and reconnects, the transport
+      // destroys the old socket and emits "open" synchronously, but the OLD socket's
+      // "close" (this event) fires a tick later. Treat it as a real disconnect only
+      // when no client is currently active — otherwise a fast crash+reconnect would
+      // wrongly mark Codex detached for the rest of the process, and every page that
+      // later connects via onConnect would be told "detached" while the deck is live.
+      if (transport.client !== null) return;
       codexConnected = false;
+      lastLighting = null; // don't replay pre-disconnect colours to a page that connects later
       channel.broadcast({ type: "codex", connected: false });
     });
 

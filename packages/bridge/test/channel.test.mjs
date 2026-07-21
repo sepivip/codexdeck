@@ -51,6 +51,36 @@ test("onConnect fires per new client with a client-scoped send", async () => {
   await server.close();
 });
 
+test("rejects a cross-origin WebSocket upgrade", async () => {
+  const server = createWsChannelServer({ port: 0 });
+  const port = await server.listen();
+
+  const ws = new WebSocket(`ws://127.0.0.1:${port}`, { origin: "http://evil.example" });
+  const rejected = await new Promise((resolve) => {
+    ws.on("open", () => resolve(false));
+    ws.on("error", () => resolve(true));
+    ws.on("unexpected-response", () => resolve(true));
+  });
+  assert.equal(rejected, true, "a page from another origin must not be able to connect");
+
+  await server.close();
+});
+
+test("allows a localhost-origin upgrade (the deck page)", async () => {
+  const server = createWsChannelServer({ port: 0 });
+  const port = await server.listen();
+
+  const ws = new WebSocket(`ws://127.0.0.1:${port}`, { origin: "http://localhost:5183" });
+  const ok = await new Promise((resolve) => {
+    ws.on("open", () => resolve(true));
+    ws.on("error", () => resolve(false));
+  });
+  assert.equal(ok, true, "the deck page (a localhost origin) must be allowed");
+
+  ws.close();
+  await server.close();
+});
+
 test("malformed client frames are ignored, not fatal", async () => {
   const server = createWsChannelServer({ port: 0 });
   const port = await server.listen();

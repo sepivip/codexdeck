@@ -197,3 +197,67 @@ test("a page connecting mid-session is synced to current codex + lighting state"
   assert.equal(codex.connected, true, "new client should learn Codex is attached");
   assert.equal(lighting.slots[0].c, 0x00ff4c, "new client should receive the last lighting frame");
 });
+
+test("a fast Codex reconnect does not get marked detached by the stale client-close", async (t) => {
+  // "Newest connection wins": the transport destroys the old socket and emits "open"
+  // synchronously, but the old socket's "close" (client-close) fires a tick later,
+  // WHILE a new connection is already active (transport.client != null). That stale
+  // close must NOT flip codexConnected to false.
+  const socketPath = tmpPipe();
+  const channel = createWsChannelServer({ port: 0 });
+  const port = await channel.listen();
+  const bridge = await startBridge({ socketPath, channel });
+  let ws;
+  t.after(() => { ws?.close(); bridge.close(); return channel.close(); });
+
+  bridge.transport.emit("open"); // Codex attaches
+  bridge.emulator.emit("lighting", {
+    slots: [{ id: 0, c: 0x304ffe, b: 1, e: 1, s: 0, sk: 0, sa: 0 }], keys: null, ambient: null,
+  });
+  bridge.transport.client = { destroy() {} }; // a NEW connection is active (newest-wins)
+  bridge.transport.emit("client-close");      // stale close from the evicted old socket
+
+  ws = new WebSocket(`ws://127.0.0.1:${port}`, { origin: "http://localhost:5183" });
+  const codex = await Promise.race([
+    new Promise((resolve) => {
+      ws.on("message", (d) => {
+        const m = JSON.parse(d.toString());
+        if (m.type === "codex") resolve(m);
+      });
+    }),
+    new Promise((_, reject) => setTimeout(() => reject(new Error("no codex state")), 1000)),
+  ]);
+  assert.equal(codex.connected, true, "stale client-close must not mark a live Codex detached");
+});
+
+test("a genuine Codex disconnect clears codexConnected and stale lighting", async (t) => {
+  const socketPath = tmpPipe();
+  const channel = createWsChannelServer({ port: 0 });
+  const port = await channel.listen();
+  const bridge = await startBridge({ socketPath, channel });
+  let ws;
+  t.after(() => { ws?.close(); bridge.close(); return channel.close(); });
+
+  bridge.transport.emit("open");
+  bridge.emulator.emit("lighting", {
+    slots: [{ id: 0, c: 0x00ff4c, b: 1, e: 1, s: 0, sk: 0, sa: 0 }], keys: null, ambient: null,
+  });
+  bridge.transport.client = null;        // no active connection — a real disconnect
+  bridge.transport.emit("client-close");
+
+  ws = new WebSocket(`ws://127.0.0.1:${port}`, { origin: "http://localhost:5183" });
+  const msgs = [];
+  await new Promise((resolve, reject) => {
+    ws.on("message", (d) => {
+      msgs.push(JSON.parse(d.toString()));
+      if (msgs.some((m) => m.type === "codex")) resolve();
+    });
+    ws.on("error", reject);
+  });
+  const codex = msgs.find((m) => m.type === "codex");
+  assert.equal(codex.connected, false, "a real disconnect must report detached");
+  assert.equal(
+    msgs.some((m) => m.type === "lighting"), false,
+    "stale pre-disconnect lighting must not be replayed to a later page",
+  );
+});
