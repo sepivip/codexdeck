@@ -133,13 +133,21 @@ $('connect-deck').addEventListener('click', async () => {
 async function tryAdopt(reason: string): Promise<void> {
   if (deck) return; // already connected
   try {
+    const granted = 'hid' in navigator ? await navigator.hid.getDevices() : [];
     const transport = await adoptGrantedDeck();
     if (transport) {
       log(`deck auto-reconnected (${reason})`);
       await useDeck(transport);
+    } else if (granted.length === 0) {
+      // No granted device found. Either never granted (first run — click Connect), or
+      // another tab/window still holds the deck (WebHID allows only one context per
+      // device). The latter is the common gotcha, so name it.
+      $('deck-state').textContent = 'deck: not found — click Connect, or close any other codexdeck tab';
     }
   } catch (err) {
-    log(`auto-reconnect failed: ${(err as Error).message}`);
+    // A DOMException here (e.g. "Failed to open the device") most often means another
+    // context already has it open.
+    log(`auto-reconnect failed (${(err as Error).message}) — is codexdeck open in another tab?`);
   }
 }
 
