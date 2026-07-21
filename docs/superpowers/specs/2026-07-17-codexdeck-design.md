@@ -233,6 +233,38 @@ if no Codex Micro is attached (the shim never crashes the host app).
   - Gracefully closes running Codex, then `Start-Process` — env propagates, package identity
     survives, **no `Invoke-CommandInDesktopPackage` needed** (spike-confirmed).
 
+### 8.1 Device persistence — why launch control is unavoidable (with injection), and the way out
+
+Researched 2026-07-21. **Injection is structurally tied to controlling Codex's launch.** Windows
+offers no supported way to inject `NODE_OPTIONS` into a store-signed MSIX app without being its
+launcher: IFEO can't set env vars (and doesn't fire for MSIX activation), App Paths only touches
+`%PATH%`, the manifest has no env element, and the **AppX activation broker strips the caller's
+environment**. Our launcher works only because it `CreateProcess`-es `ChatGPT.exe` **by full path**
+(inheriting our env) rather than activating the AUMID. On this machine Codex has **no `.lnk`, no
+taskbar pin, no auto-start** — pure AUMID activation (`OpenAI.Codex_2p2nqsd0c76g0!App`) plus a
+`codex://` protocol handler. So shortcut-replacement is a non-starter.
+
+**Consequence for M-F (sharpened):** the Electron shell should **own Codex's launch** — the user
+opens codexdeck, which `CreateProcess`-launches Codex with process-scoped injection at login. Same
+mechanism as the PS1, but the "run a script first" friction disappears because opening the control
+surface is the natural entry point. Optionally register codexdeck as the `codex://` handler.
+**Never** use User/Machine `NODE_OPTIONS` (pollutes every node/npm) or IFEO (admin, AV-flagged,
+doesn't fire for MSIX).
+
+**The only true "present regardless of launch" — a real virtual HID device — is achievable here,
+unlike macOS (new milestone M-G, opt-in).** Microsoft's `vhidmini2` sample builds as a **UMDF2
+(user-mode) HID source driver**: it rides the in-box, already-signed kernel reflector, so it ships
+**no kernel binary** and is **exempt from kernel code-integrity signing** — a self-signed catalog
+in Trusted Publisher suffices (no EV cert, no Partner Center, no test-signing, no Secure-Boot-off,
+no watermark). Its default descriptor is already vendor-defined `0xFF00` with 64-byte reports —
+edit three size macros + the VID/PID and it matches the Codex Micro. This is the exact fork
+upstream hit on macOS, but the gatekeepers invert: macOS's IOKit helper is blocked by an
+**Apple-gated entitlement** (an external approver that says no); Windows UMDF trust is
+**self-satisfiable** (you mint your own). The thing that died on Mac is feasible for a solo dev on
+Windows. Cost: a small C/WDK driver + a user-mode↔driver IPC channel replacing the named-pipe
+monkeypatch; users do a one-time cert-trust step at install. (KMDF-via-OSSign free MS signing is a
+still-later polish if the project goes fully OSS and wants a no-prompt install.)
+
 ## 9. Tech stack
 
 - **TypeScript / Node** throughout; **pnpm** workspace (pnpm-only, frozen-lockfile CI, no
@@ -278,8 +310,13 @@ in its own cycle, using earlier findings as spec input.
 - **M-E — Layer toggle + catalogue:** the software replica of the touch sensor's 6 layers →
   the rest of the 37 keycaps (defines the toggle gesture left open in §6).
 - **M-F — Electron app (phase 2):** bridge → main, page → renderer, `Channel`→IPC, tray,
-  auto-launch.
-- **M-G — OSS polish:** README / NOTICE / credits / SECURITY / gitleaks; stays private,
+  auto-launch — **and owns Codex's launch** (process-scoped injection from the shell; kills the
+  launcher friction; `backgroundThrottling: false`, so the deck never freezes when unfocused). §8.1.
+- **M-G — Real virtual HID device (opt-in, optional):** UMDF2 `vhidmini2`-derived driver so the
+  Codex Micro is present regardless of how Codex launches — no injection, survives reboots. The
+  only true fix for "device present without controlling launch," achievable without the signing
+  wall on Windows (§8.1). Optional installer component.
+- **M-H — OSS polish:** README / NOTICE / credits / SECURITY / gitleaks; stays private,
   flip-to-public-ready.
 
 ## 12. Risks & mitigations
