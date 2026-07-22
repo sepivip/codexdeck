@@ -1,0 +1,19 @@
+{
+  "name": "@codexdeck/host",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/host.ts"
+  },
+  "dependencies": {
+    "@claudedeck/driver": "workspace:*",
+    "@claudedeck/protocol": "workspace:*",
+    "@codexdeck/emulator": "workspace:*",
+    "@codexdeck/lighting": "workspace:*",
+    "node-hid": "^3.1.2",
+    "jpeg-js": "^0.4.4"
+  },
+  "devDependencies": {
+    "tsx": "^4.19.2"
+  }
+}

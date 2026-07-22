@@ -3,10 +3,18 @@
   "private": true,
   "type": "module",
   "description": "Present an Ajazz AKP03E to the OpenAI Codex app as a Codex Micro (Windows).",
-  "engines": { "node": ">=18" },
+  "engines": {
+    "node": ">=18"
+  },
   "scripts": {
     "test": "pnpm -r test",
     "bridge": "node packages/bridge/bin/bridge.js"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "node-hid",
+      "esbuild"
+    ]
+  }
 }
