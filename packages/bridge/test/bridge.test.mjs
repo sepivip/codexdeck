@@ -60,6 +60,47 @@ test("bridge captures the inbound handshake and answers", async () => {
   bridge.close();
 });
 
+test("bridge answers over loopback TCP (the virtual HID driver's channel)", async (t) => {
+  // The virtual HID driver connects over 127.0.0.1 TCP, not a pipe. Prove the
+  // same 64-byte-frame handshake works on a TCP listener bound to an ephemeral
+  // port, and that the bound port is surfaced for the driver to reach.
+  const bridge = await startBridge({ listen: { port: 0, host: "127.0.0.1" }, emulatorOptions: { battery: 55 } });
+  assert.ok(bridge.port > 0, "startBridge should surface the bound TCP port");
+
+  const client = net.createConnection(bridge.port, "127.0.0.1");
+  t.after(() => { client.destroy(); bridge.close(); });
+  await new Promise((resolve, reject) => {
+    client.once("connect", resolve);
+    client.once("error", reject);
+  });
+
+  const reasm = new Reassembler();
+  let rx = Buffer.alloc(0);
+  const responded = new Promise((resolve) => {
+    client.on("data", (chunk) => {
+      rx = Buffer.concat([rx, chunk]);
+      while (rx.length >= REPORT_SIZE) {
+        const frame = Buffer.from(rx.subarray(0, REPORT_SIZE));
+        rx = rx.subarray(REPORT_SIZE);
+        for (const { channel, message } of reasm.push(frame)) {
+          if (channel === Channel.RPC) resolve(JSON.parse(message));
+        }
+      }
+    });
+  });
+
+  for (const report of encode(JSON.stringify({ method: Method.DEVICE_STATUS, id: 5 }), Channel.RPC)) {
+    client.write(report);
+  }
+
+  const res = await Promise.race([
+    responded,
+    new Promise((_, reject) => setTimeout(() => reject(new Error("timed out: no TCP answer")), 1000)),
+  ]);
+  assert.equal(res.id, 5);
+  assert.equal(res.result.battery, 55);
+});
+
 test("bridge resets framing state across reconnects (a partial frame must not poison later requests)", async (t) => {
   const socketPath = tmpPipe();
   const bridge = await startBridge({ socketPath, emulatorOptions: { battery: 7 } });

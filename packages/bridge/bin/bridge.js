@@ -6,7 +6,12 @@ import { createWriteStream } from "node:fs";
 import { startBridge } from "../src/bridge.js";
 import { createWsChannelServer } from "../src/channel-ws.js";
 
-const socketPath = process.env.CODEX_MICRO_SOCKET || "\\\\.\\pipe\\codex-micro-vhid";
+// The virtual HID driver connects over loopback TCP (its host process runs under
+// a restricted service account, so a named pipe's DACL/session isolation would
+// fight us — loopback TCP does not). Set CODEX_MICRO_SOCKET to fall back to the
+// old named-pipe shim transport instead.
+const socketPath = process.env.CODEX_MICRO_SOCKET || null;
+const driverPort = Number(process.env.CODEX_MICRO_PORT || 8360);
 const captureFile = process.env.CODEX_MICRO_CAPTURE || "capture.jsonl";
 const channelPort = Number(process.env.CODEXDECK_CHANNEL_PORT || 7833);
 
@@ -22,7 +27,7 @@ const channel = createWsChannelServer({ port: channelPort });
 const boundChannelPort = await channel.listen();
 
 const bridge = await startBridge({
-  socketPath,
+  ...(socketPath ? { socketPath } : { listen: { port: driverPort, host: "127.0.0.1" } }),
   channel,
   onRecord: (rec) => {
     const shown = typeof rec.data === "string" ? rec.data : JSON.stringify(rec.data);
@@ -31,10 +36,11 @@ const bridge = await startBridge({
   },
 });
 
-process.stdout.write(`codexdeck bridge listening on ${socketPath}\n`);
+const where = socketPath ? socketPath : `127.0.0.1:${bridge.port} (tcp — virtual HID driver)`;
+process.stdout.write(`codexdeck bridge listening on ${where}\n`);
 process.stdout.write(`channel on ws://127.0.0.1:${boundChannelPort}\n`);
 process.stdout.write(`capturing to ${captureFile}\n`);
-process.stdout.write("Now run scripts/launch-codex.ps1 in another terminal.\n");
+process.stdout.write("Start (or restart) Codex; the driver connects here automatically.\n");
 
 process.on("SIGINT", () => {
   bridge.close();

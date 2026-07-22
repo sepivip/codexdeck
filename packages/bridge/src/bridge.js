@@ -13,17 +13,18 @@ import { Reassembler, Channel } from "@codexdeck/emulator/framing.js";
  * lighting can be captured. Transport-agnostic beyond the pipe path.
  *
  * @param {object} opts
- * @param {string} opts.socketPath              pipe path (win32: \\.\pipe\name) or .sock
+ * @param {string} [opts.socketPath]            pipe path (win32: \\.\pipe\name) or .sock (shim/tests)
+ * @param {{port:number, host?:string}} [opts.listen]  loopback TCP spec the virtual HID driver connects to
  * @param {(rec: CaptureRecord) => void} [opts.onRecord]
  * @param {object} [opts.emulatorOptions]       forwarded to CodexMicroEmulator
  * @param {object} [opts.channel]               Channel (spec §4) to broadcast lighting/codex state on; additive, no-op if omitted
- * @returns {Promise<{emulator: CodexMicroEmulator, transport: SocketServerTransport, link: Link, records: CaptureRecord[], close: () => void}>}
+ * @returns {Promise<{emulator: CodexMicroEmulator, transport: SocketServerTransport, link: Link, records: CaptureRecord[], port: number, close: () => void}>}
  */
-export async function startBridge({ socketPath, onRecord, emulatorOptions, channel } = {}) {
-  if (!socketPath) throw new Error("startBridge: socketPath is required");
+export async function startBridge({ socketPath, listen, onRecord, emulatorOptions, channel } = {}) {
+  if (!socketPath && !listen) throw new Error("startBridge: socketPath or listen is required");
 
   const emulator = new CodexMicroEmulator(emulatorOptions);
-  const transport = new SocketServerTransport(socketPath);
+  const transport = new SocketServerTransport(listen ?? socketPath);
   /** @type {CaptureRecord[]} */
   const records = [];
 
@@ -104,7 +105,7 @@ export async function startBridge({ socketPath, onRecord, emulatorOptions, chann
     link.reassembler = new Reassembler();
   });
 
-  await transport.listen();
+  const port = await transport.listen();
 
-  return { emulator, transport, link, records, close: () => transport.close() };
+  return { emulator, transport, link, records, port, close: () => transport.close() };
 }

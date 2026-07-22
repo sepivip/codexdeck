@@ -13,22 +13,39 @@ import { REPORT_SIZE } from "../framing.js";
  * the app restarts, the shim reconnects and the last connection wins.
  */
 export class SocketServerTransport extends EventEmitter {
-  /** @param {string} socketPath path to listen on */
-  constructor(socketPath) {
+  /**
+   * @param {string|{port:number, host?:string}} target
+   *   A named-pipe / unix-socket path (string) — used by the old node-hid shim
+   *   and the tests — or a loopback TCP listen spec `{port, host}`. The virtual
+   *   HID driver connects over TCP because its host process runs under a
+   *   restricted service account: loopback TCP has no pipe DACL / session issues.
+   */
+  constructor(target) {
     super();
-    this.socketPath = socketPath;
+    this.tcp = typeof target === "object" && target !== null && typeof target.port === "number";
+    this.host = this.tcp ? (target.host ?? "127.0.0.1") : null;
+    this.port = this.tcp ? target.port : null;
+    this.socketPath = this.tcp ? null : target;
     this.server = null;
     this.client = null;
     this._rx = Buffer.alloc(0);
   }
 
+  /** The bound TCP port (only meaningful in TCP mode, after listen() resolves). */
+  boundPort() {
+    const addr = this.server?.address();
+    return addr && typeof addr === "object" ? addr.port : this.port;
+  }
+
   /** Begin listening. Resolves once the socket is bound. */
   listen() {
     return new Promise((resolve, reject) => {
-      try {
-        if (fs.existsSync(this.socketPath)) fs.unlinkSync(this.socketPath);
-      } catch {
-        /* ignore */
+      if (!this.tcp) {
+        try {
+          if (fs.existsSync(this.socketPath)) fs.unlinkSync(this.socketPath);
+        } catch {
+          /* ignore */
+        }
       }
 
       const server = net.createServer((socket) => {
@@ -47,10 +64,16 @@ export class SocketServerTransport extends EventEmitter {
       });
 
       server.on("error", reject);
-      server.listen(this.socketPath, () => {
+      const onBound = () => {
         this.server = server;
-        resolve();
-      });
+        resolve(this.boundPort());
+      };
+      if (this.tcp) {
+        // Bind to loopback only — never expose the injection channel off-box.
+        server.listen(this.port, this.host, onBound);
+      } else {
+        server.listen(this.socketPath, onBound);
+      }
     });
   }
 
@@ -77,10 +100,12 @@ export class SocketServerTransport extends EventEmitter {
   close() {
     this.client?.destroy();
     this.server?.close();
-    try {
-      if (fs.existsSync(this.socketPath)) fs.unlinkSync(this.socketPath);
-    } catch {
-      /* ignore */
+    if (!this.tcp) {
+      try {
+        if (fs.existsSync(this.socketPath)) fs.unlinkSync(this.socketPath);
+      } catch {
+        /* ignore */
+      }
     }
   }
 }
