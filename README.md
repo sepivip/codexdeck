@@ -9,7 +9,7 @@
 ![Node ≥ 20.6](https://img.shields.io/badge/node-%E2%89%A5%2020.6-339933)
 
 <p align="center">
-  <img src="assets/codexdeck-hero.jpg" alt="Ajazz AKP03E lit with live Codex task colours" width="760">
+  <img src="assets/codexdeck-hero.png" alt="Ajazz AKP03E presenting as a Codex Micro — lit agent keys, ✓/✗/🎤 buttons, and knob controls" width="760">
 </p>
 
 The [OpenAI Codex](https://openai.com/codex/) desktop app can drive a small hardware macro pad
