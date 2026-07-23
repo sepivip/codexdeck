@@ -4,13 +4,20 @@
   "type": "module",
   "description": "Present an Ajazz AKP03E to the OpenAI Codex app as a Codex Micro (Windows).",
   "engines": {
-    "node": ">=18"
+    "node": ">=20.6"
   },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sepivip/codexdeck.git"
+  },
+  "homepage": "https://github.com/sepivip/codexdeck#readme",
+  "bugs": "https://github.com/sepivip/codexdeck/issues",
+  "author": "Beka Zakaidze",
+  "license": "MIT",
   "scripts": {
     "test": "pnpm -r test",
     "bridge": "node packages/bridge/bin/bridge.js"
   },
-  "license": "MIT",
   "pnpm": {
     "onlyBuiltDependencies": [
       "node-hid",

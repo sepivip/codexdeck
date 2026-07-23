@@ -8,8 +8,8 @@ codex-micro-stream-deck-emulator — https://github.com/mpociot/codex-micro-stre
 Copyright (c) Marcel Pociot. MIT License.
 
 The Codex Micro emulator core (JSON-RPC state machine, 64-byte HID framing,
-transports, the node-hid injection shim, the action-keycap catalogue, and the
-state→color table) is adapted from this project. The Codex Micro wire protocol
+transports, the action-keycap catalogue, and the state→color table) is adapted
+from this project. The Codex Micro wire protocol
 was reverse-engineered there, clean-room, from the Work Louder device kit and the
 Codex desktop app; codexdeck reuses that documented protocol, not any OpenAI or
 Work Louder code or assets.

@@ -1,5 +1,10 @@
 # codexdeck M-B — Deck Integration (lighting + input + full control mapping)
 
+> **Historical design record.** The lighting/input/control-mapping design here
+> shipped, but the transport described (a Windows named pipe) was replaced by a
+> USB/IP virtual device + headless Node host — see the
+> [README](../../../README.md) for the as-built architecture.
+
 **Date:** 2026-07-20
 **Status:** Approved design, pre-implementation
 **Builds on:** M-A (merged, `142527e`) — the Codex app detects our virtual Codex Micro over

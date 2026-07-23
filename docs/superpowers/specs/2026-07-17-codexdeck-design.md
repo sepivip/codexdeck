@@ -1,5 +1,10 @@
 # codexdeck — Design Spec
 
+> **Historical design record.** This captures the pre-implementation plan (a
+> Windows named pipe + `NODE_OPTIONS` shim). The shipped product evolved to a
+> USB/IP virtual device with a headless Node host — see the
+> [README](../../../README.md) for the as-built architecture.
+
 **Date:** 2026-07-17
 **Status:** Approved design, pre-implementation
 **Hardware (control surface):** Ajazz AKP03E (USB `0x0300:0x3002`, CRT protocol v3)
