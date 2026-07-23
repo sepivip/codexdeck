@@ -25,10 +25,15 @@ while (-not (Test-NetConnection 127.0.0.1 -Port 3240 -InformationLevel Quiet -Wa
   Start-Sleep -Seconds 1
 }
 
-# 2) Attach now so Windows enumerates \?HID#VID_303A&PID_8360. Idempotent: if it
-#    is already attached (e.g. from this session) usbip reports so and we proceed
-#    to stash whatever is imported. (Native exit codes don't stop the script.)
-& $Usbip attach -r 127.0.0.1 -b 1-1
+# 2) Attach now so Windows enumerates \?HID#VID_303A&PID_8360 - UNLESS it is
+#    already attached (e.g. a running session), which would create a second,
+#    duplicate virtual deck. `port --stash` then snapshots whatever is imported.
+$ports = & $Usbip port 2>&1 | Out-String
+if ($ports -match '303a:8360') {
+  Write-Host 'Virtual Codex Micro already attached; skipping attach.'
+} else {
+  & $Usbip attach -r 127.0.0.1 -b 1-1
+}
 
 # 3) Snapshot current imports into the driver's persistent stash. The usbip2_ude
 #    driver re-attaches these on every driver load (i.e. every boot).
