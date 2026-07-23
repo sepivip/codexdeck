@@ -1,41 +1,42 @@
 import type { DeckInput } from "@claudedeck/protocol";
 import { Keys, Act } from "@codexdeck/emulator/protocol.js";
 
-// Physical AKP03E -> Codex Micro keycodes, per the approved control mapping in
-// docs/superpowers/specs/2026-07-17-codexdeck-design.md §6.
+// Physical AKP03E -> Codex Micro keycodes.
 //
-// Codex Micro action keycodes (spec §6):
-//   ACT06=FAST  ACT07=APPROVE  ACT08=REJECT  ACT09=SPLIT  ACT10=MIC(push-to-talk)  ACT12=CODEX(submit)
-// (ENC_CLK — encoder click — is NOT bound by the app, so we never emit it.)
+// Physical layout (this unit), with the firmware index each control reports —
+// the knob indices were measured empirically (a turn test), not assumed:
 //
-//   6 LCD keys           -> AG00..AG05  (agent/thread keys; also the lit slots)
-//   Button 0 / 1 / 2     -> Approve / Reject / Push-to-talk (MIC, hold)
-//   Knob 0 rotate/press  -> reasoning depth (ENC_CW/ENC_CC) / Submit (CODEX)
-//   Knob 1 press         -> Fast mode
-//   Knob 2 press         -> Split
+//   6 LCD keys (agent keys)          -> AG00..AG05
+//   Button ✓ / ✗ / 🎤  (idx 0/1/2)   -> Approve / Reject / Push-to-talk (hold)
+//   🔵 BIG knob   (top-middle, idx 1) -> the app's encoder: turn = navigate
+//                                        composer controls, click = select
+//   ⚪ LEFT small  (idx 0)            -> click = Send Message (Codex / submit)
+//   ⚪ RIGHT small (idx 2)            -> click = Fast
 //
-// Deviations from the full §6 design (which is the deferred "M-D full faithful"
-// tier): the app models ONE encoder, and only ENC_CW/ENC_CC at act=2 actually
-// drive it, so the reasoning-depth encoder lives on Knob 0 (the headline knob)
-// rather than Knob 1, and Knob 1/2 *rotation* is left unbound (their intended
-// discrete keycaps — MIND±, nav — aren't keycodes the emulator emits). Edit the
-// tables below to rebind.
+// Codex Micro action keycodes: ACT06=FAST ACT07=APPROVE ACT08=REJECT
+// ACT10=MIC(push-to-talk) ACT12=CODEX(send message). Edit the tables to rebind.
 
 const ACT06_FAST = Keys.ACTION[0];
 const ACT07_APPROVE = Keys.ACTION[1];
 const ACT08_REJECT = Keys.ACTION[2];
-const ACT09_SPLIT = Keys.ACTION[3];
 const ACT10_MIC = Keys.ACTION[4];
-const ACT12_SUBMIT = Keys.ACTION[6];
+const ACT12_SEND = Keys.ACTION[6];
 
-/** Action key fired by each of the 3 physical buttons (index 0..2). */
+/** Action fired by each of the 3 physical buttons (index 0..2 = ✓ / ✗ / 🎤). */
 const BUTTON_ACTIONS = [ACT07_APPROVE, ACT08_REJECT, ACT10_MIC];
 
-/** Which physical knob drives the Codex encoder rotation (reasoning depth). */
-const ENCODER_KNOB = 0;
+/** The BIG knob (idx 1) is the app's encoder: turn = navigate, click = select. */
+const ENCODER_KNOB = 1;
 
-/** Action key fired by pressing each knob (index 0..2). */
-const KNOB_PRESS_ACTIONS = [ACT12_SUBMIT, ACT06_FAST, ACT09_SPLIT];
+/**
+ * Action fired by pressing each knob (index 0..2). The encoder knob's slot is
+ * null — its press emits ENC_CLK (handled separately), not an action key.
+ */
+const KNOB_PRESS_ACTIONS: (string | null)[] = [
+  ACT12_SEND, // idx 0 — LEFT small ⬡  -> Send Message (Codex)
+  null, //        idx 1 — BIG knob      -> encoder click (ENC_CLK)
+  ACT06_FAST, // idx 2 — RIGHT small ⚡ -> Fast
+];
 
 interface Emulator {
   sendKey(key: string, act?: number, agent?: number | null): void;
@@ -58,6 +59,10 @@ export function mapInput(emulator: Emulator, e: DeckInput): void {
     }
 
     case "knobPress": {
+      if (e.index === ENCODER_KNOB) {
+        emulator.sendKey(Keys.ENCODER_CLICK, e.pressed ? Act.PRESS : Act.RELEASE);
+        return;
+      }
       const action = KNOB_PRESS_ACTIONS[e.index];
       if (action) emulator.sendKey(action, e.pressed ? Act.PRESS : Act.RELEASE);
       return;
@@ -65,7 +70,7 @@ export function mapInput(emulator: Emulator, e: DeckInput): void {
 
     case "knobTurn":
       if (e.index !== ENCODER_KNOB) return;
-      // The app only advances reasoning depth when act === ROTATE (2); one tick
+      // The app consumes encoder rotation only when act === ROTATE (2); one tick
       // per detent, no separate release.
       emulator.sendKey(e.delta > 0 ? Keys.ENCODER_CW : Keys.ENCODER_CCW, Act.ROTATE);
       return;

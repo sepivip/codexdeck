@@ -90,15 +90,16 @@ exactly once).
 
 ## Control mapping
 
-Defaults, per the design spec — all editable in one place
+Defaults — all editable in one place
 ([`apps/host/src/input-map.ts`](apps/host/src/input-map.ts)):
 
 | Physical control | Codex action |
 |---|---|
 | 6 LCD keys | Select agent / thread slot (`AG00`–`AG05`) — also the lit keys |
-| Button 0 / 1 / 2 | **Approve** / **Reject** / **Push-to-talk** (hold) |
-| Knob 0 — rotate / press | **Reasoning depth** / **Submit** |
-| Knob 1 / 2 — press | Fast mode / Split |
+| ✓ / ✗ / 🎤 buttons | **Approve** / **Reject** / **Push-to-talk** (hold) |
+| Big knob — turn / click | **Navigate** composer controls / **select** |
+| Left small knob — click | **Send message** |
+| Right small knob — click | **Fast** |
 
 ## Repo layout
 
