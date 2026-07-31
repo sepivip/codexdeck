@@ -39,4 +39,4 @@ try {
 Write-Host "Log: $env:LOCALAPPDATA\codexdeck\logs\host.log"
 Write-Host "Start it now without logging off:"
 Write-Host "  powershell -NoProfile -ExecutionPolicy Bypass -File `"$Launcher`""
-Write-Host "Next: run scripts\setup-usbip-persistence.ps1 from an ELEVATED shell (one time)."
+Write-Host "That is the whole setup - no administrator step is required."

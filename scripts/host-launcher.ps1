@@ -2,16 +2,14 @@
 # codexdeck host supervisor - UNELEVATED, runs at every interactive logon.
 # Starts the headless host (USB/IP server on 127.0.0.1:3240 + AKP03E bridge) and
 # restarts it on crash with exponential backoff. Single-instance guarded so a
-# second logon / task re-trigger cannot double-bind TCP 3240. It never elevates
-# and never runs `usbip attach` - that persistence is written once by
-# setup-usbip-persistence.ps1 and re-applied by the usbip2_ude driver at boot.
+# second logon / task re-trigger cannot double-bind TCP 3240. It never elevates.
+# The host attaches the virtual device itself (see apps/host/src/ensure-attached.ts).
 
 $ErrorActionPreference = 'Stop'
 
 $Repo    = Split-Path -Parent $PSScriptRoot          # ...\codexdeck
 $HostDir = Join-Path $Repo 'apps\host'
 $Entry   = 'src\host.ts'                             # relative to $HostDir
-$Usbip   = 'C:\Program Files\USBip\usbip.exe'
 
 # Resolve node: prefer the standard install, fall back to PATH.
 $Node = 'C:\Program Files\nodejs\node.exe'
@@ -33,16 +31,13 @@ if (-not $created) { Write-Log 'launcher already running -> exit'; return }
 
 Write-Log "supervisor up (repo=$Repo node=$Node)"
 
-# Read-only persistence sanity check. We cannot create the stash (needs admin),
-# but we can warn loudly if reboot persistence was never set up.
-try {
-  if (Test-Path $Usbip) {
-    $stashed = & $Usbip list --stashed 2>&1 | Out-String
-    if ($stashed -notmatch '1-1') {
-      Write-Log 'WARN: usbip stash missing (busid 1-1 not stashed) -> run scripts\setup-usbip-persistence.ps1 ELEVATED once so the virtual Codex Micro survives reboot.'
-    }
-  }
-} catch { Write-Log "stash check skipped: $($_.Exception.Message)" }
+# No attach logic lives here. The host attaches the virtual device itself from
+# its own "server is listening" event (apps/host/src/ensure-attached.ts) — that
+# event is the exact precondition for a successful attach, so there is nothing to
+# poll for. If an attach fails, the usbip2_ude driver arms its own kernel-side
+# retry series; duplicating that in userspace would only fight it.
+#
+# This supervisor's single job is: keep the host process alive.
 
 Set-Location $HostDir   # cwd = apps\host so the bare `tsx` loader resolves
 

@@ -84,6 +84,8 @@ export interface UsbIpDeviceOptions {
   onDetach?: (emulator: CodexMicroEmulator) => void;
   /** Fired on the first host<->device activity of an attach, and on disconnect. */
   onConnected?: (connected: boolean) => void;
+  /** Fired once the server is accepting connections — the moment an attach can succeed. */
+  onListening?: () => void;
 }
 
 /** Start the USB/IP server. Returns a handle with close(). */
@@ -274,8 +276,9 @@ export function startUsbIpDevice(opts: UsbIpDeviceOptions): { close: () => void 
     process.exit(1);
   });
 
-  server.listen(PORT, HOST, () =>
-    log(`USB/IP server listening ${HOST}:${PORT}, busid ${BUSID} (VID_303A/PID_8360) + emulator`),
-  );
+  server.listen(PORT, HOST, () => {
+    log(`USB/IP server listening ${HOST}:${PORT}, busid ${BUSID} (VID_303A/PID_8360) + emulator`);
+    opts.onListening?.();
+  });
   return { close: () => server.close() };
 }

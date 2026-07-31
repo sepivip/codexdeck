@@ -31,12 +31,19 @@ Any process running as your user could, in principle, connect to `127.0.0.1:3240
 and speak USB/IP to the device — treat it like any other loopback service on a
 single-user machine.
 
-## Reboot persistence
+## Privileges
 
-The optional autostart ([`docs/autostart.md`](docs/autostart.md)) needs
-administrator rights **exactly once** — to write the usbip "stash" so the driver
-re-attaches the device on boot, and to register a per-user (unelevated) logon task
-that starts the host. Nothing runs elevated on an ongoing basis.
+codexdeck requires **no administrator rights at all** — not to install, not to
+run. The optional autostart ([`docs/autostart.md`](docs/autostart.md)) registers a
+per-user logon task at `RunLevel=Limited`, and the host attaches its own virtual
+device unelevated (usbip-win2 gives its VHCI device object a World read/write
+ACE, so `attach`/`detach`/`port` are available to a normal user). The only
+privileged install on the machine is the vendor's own signed usbip-win2 setup.
+
+Do **not** run the host as SYSTEM/LocalSystem. A repo checkout typically lives
+under a user-writable path, so a SYSTEM-level service pointing at it would let
+any authenticated user replace the code and execute as SYSTEM — a local
+privilege-escalation hole. It is designed to run unelevated in your own session.
 
 ## Legacy browser path
 

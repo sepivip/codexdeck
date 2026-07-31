@@ -74,19 +74,17 @@ Codex Micro protocol emulator, the lighting planner, and the node-hid deck drive
    ```
    pnpm install --frozen-lockfile
    ```
-3. **Start the host** (serves the virtual device + drives the deck)
+3. **Start the host** (serves the virtual device, attaches it, and drives the deck)
    ```
    cd apps/host && npx tsx src/host.ts
    ```
-4. **Attach the virtual device** so Windows enumerates it
-   ```
-   usbip attach -r 127.0.0.1 -b 1-1
-   ```
-5. **Open Codex** — it detects the *Codex Micro* and the deck lights up.
+4. **Open Codex** — it detects the *Codex Micro* and the deck lights up.
 
-To make it **start at login and survive reboots**, run the one-time setup in
-[`docs/autostart.md`](docs/autostart.md) (a per-user logon task + the usbip stash; needs admin
-exactly once).
+The host attaches the virtual device itself the moment its server is listening, so there is
+no separate `usbip attach` step and **nothing needs administrator rights**.
+
+To make it **start at login**, run `scripts\install-autostart.ps1` — see
+[`docs/autostart.md`](docs/autostart.md).
 
 ## Control mapping
 

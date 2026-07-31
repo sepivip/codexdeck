@@ -14,6 +14,7 @@ import { NodeHidTransport } from "./node-hid-transport.js";
 import { renderAgentTile } from "./tiles-node.js";
 import { mapInput } from "./input-map.js";
 import { startUsbIpDevice } from "./usbip-device.js";
+import { ensureAttached } from "./ensure-attached.js";
 
 const BRIGHTNESS = Number(process.env.CODEXDECK_BRIGHTNESS ?? 100);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -130,6 +131,9 @@ async function main() {
     },
     onConnected: (connected) =>
       console.log(`[host] Codex ${connected ? "connected" : "disconnected"}`),
+    // The server is up — this is the exact moment an attach can succeed, so do it
+    // now instead of polling. Idempotent; no elevation required.
+    onListening: () => void ensureAttached(),
   });
   console.log("[host] USB/IP server up — waiting for Codex to attach…");
 
