@@ -11,7 +11,7 @@ pnpm install --frozen-lockfile
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install-autostart.ps1
 ```
 
-That registers a per-user "At log on" Scheduled Task (RunLevel=Limited) running
+That registers a per-user Scheduled Task (RunLevel=Limited) running
 `scripts\host-launcher.ps1`, which supervises the Node host and restarts it if it
 crashes. To start it immediately without logging out:
 
@@ -28,6 +28,31 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\host-launcher.ps1
 3. Windows enumerates `\\?\HID#VID_303A&PID_8360`. Open Codex → it sees the
    *Codex Micro*, and the deck lights up. Plug the AKP03E in whenever you like —
    the host waits for it and picks it up.
+
+## Self-healing (two levels of supervision)
+
+1. **Supervisor → host.** `host-launcher.ps1` restarts the Node host if it exits,
+   with exponential backoff.
+2. **Task Scheduler → supervisor.** The task has *two* triggers: **at logon**, and
+   a **time trigger that repeats every 5 minutes indefinitely**. If the supervisor
+   itself ever dies — Task Scheduler stopping it, a stray kill, anything — the next
+   repetition brings it back within 5 minutes. Plus `RestartCount=3` /
+   `RestartInterval=1m` for ends-unexpectedly.
+
+The repetition deliberately lives on its **own** trigger, not on the logon
+trigger: a repetition only starts when its trigger fires, so one hung off the
+logon trigger never runs for a session that is already signed in (verified the
+hard way). Re-triggering is harmless — `MultipleInstances=IgnoreNew` drops the
+start while it is running, the supervisor holds a single-instance mutex, and a
+duplicate host would exit cleanly on `EADDRINUSE`.
+
+`StopOnIdleEnd` is forced to `$false`: the Task Scheduler default is `$true`,
+which kills a running task when the machine stops being idle and (with
+`RestartOnIdle=$false`) never restarts it.
+
+Verified end-to-end: killing the supervisor, the host and the attach leaves the
+deck dead; ~5 minutes later the task fires, the host starts, attaches itself, and
+Codex reconnects — with no human action.
 
 ## Why the attach lives in the host
 
