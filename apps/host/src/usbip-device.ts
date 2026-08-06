@@ -106,15 +106,110 @@ export function startUsbIpDevice(opts: UsbIpDeviceOptions): { close: () => void 
     // onAttach only fires once the client actually IMPORTs (a DEVLIST-only probe
     // like `usbip list` must NOT be treated as an attach).
     const emulator = new CodexMicroEmulator({ battery: 100 });
-    const outQueue: Buffer[] = []; // device->host frames waiting for an interrupt-IN
     const pendingIn: number[] = []; // held interrupt-IN seqnums waiting for a frame
+
+    // Device->host reports waiting for an interrupt-IN, grouped by MESSAGE.
+    //
+    // Codex closes and reopens its HID handle freely (its log: "Disconnecting HID
+    // device" ... "Connecting with HID"), which cancels its read URBs while our
+    // USB/IP attach — and therefore this emulator — stays alive. Anything the
+    // device emits in that window (notably key/knob notifications from the
+    // physical deck) has no reader.
+    //
+    // Buffering those indefinitely is what wedged the device: on reopen, Codex's
+    // first read returned a STALE backlog instead of the reply to the RPC it had
+    // just sent, so every call timed out, and each retry queued more junk — a
+    // permanent wedge only a restart cleared. Real HID hardware doesn't hold
+    // reports for a host that isn't reading, so neither do we: stale groups are
+    // dropped. Dropping is MESSAGE-GRANULAR (never mid-message) because one RPC
+    // reply can span several 64-byte reports.
+    const STALE_MS = 2000;
+    const MAX_QUEUED_FRAMES = 128;
+    interface OutGroup { frames: Buffer[]; t: number; started: boolean }
+    const outQueue: OutGroup[] = [];
+    let building: OutGroup | null = null;
+
+    const queuedFrames = () => outQueue.reduce((n, g) => n + g.frames.length, 0);
+
+    /** Discard whole un-started message groups older than STALE_MS. */
+    function dropStale() {
+      let dropped = 0;
+      while (outQueue.length && !outQueue[0].started && Date.now() - outQueue[0].t > STALE_MS) {
+        dropped += outQueue.shift()!.frames.length;
+      }
+      if (dropped) log(`dropped ${dropped} stale device->host report(s) — host was not reading`);
+    }
+
+    /** Next report to hand to an interrupt-IN, or null if nothing deliverable. */
+    function nextFrame(): Buffer | undefined {
+      dropStale();
+      const g = outQueue[0];
+      if (!g) return undefined;
+      g.started = true; // never drop a partially delivered message
+      const f = g.frames.shift();
+      if (!g.frames.length) outQueue.shift();
+      return f;
+    }
+
     const transport = new EventEmitter() as EventEmitter & { write: (buf: Buffer) => void };
     transport.write = (buf: Buffer) => {
-      dbg(`  OUT frame ${buf.length}b ch=${buf[1]} len=${buf[2]} -> ${pendingIn.length ? "deliver" : "queue"} (q=${outQueue.length})`);
-      if (pendingIn.length) retSubmit(pendingIn.shift()!, 0, buf);
-      else outQueue.push(buf);
+      if (!building) building = { frames: [], t: Date.now(), started: false };
+      building.frames.push(buf);
+      // Every emulator message is newline-terminated, so a report whose payload
+      // ends in "\n" closes the group.
+      const len = buf[2];
+      if (len > 0 && buf[3 + len - 1] === 0x0a) {
+        outQueue.push(building);
+        building = null;
+      }
+      dbg(`  OUT frame ${buf.length}b ch=${buf[1]} len=${len} (queued=${queuedFrames()}, pendingIn=${pendingIn.length})`);
+
+      while (pendingIn.length) {
+        const f = nextFrame();
+        if (!f) break;
+        retSubmit(pendingIn.shift()!, 0, f);
+      }
+
+      // Backstop so a pathological burst can't grow without bound.
+      while (queuedFrames() > MAX_QUEUED_FRAMES && outQueue.length > 1 && !outQueue[0].started) {
+        const g = outQueue.shift()!;
+        log(`dropped ${g.frames.length} report(s) — device->host queue over ${MAX_QUEUED_FRAMES}`);
+      }
     };
     const link = new Link(emulator, transport);
+
+    // Always-on RPC trace: when Codex reports "Request timed out", this line is
+    // the difference between knowing and guessing.
+    //
+    // It also gives us a wedge detector. A healthy Codex polls `device.status`
+    // every 60s. A wedged one never gets that far: it retries `v.oai.rgbcfg`,
+    // times out after 10s, logs "Codex Micro control-plane initialization
+    // failed", closes the HID handle and starts over — forever, until something
+    // resets the link. So "Codex is clearly talking to us, but we have not seen a
+    // device.status heartbeat in minutes" is an unambiguous stuck control plane.
+    // Dropping the socket makes the VHCI reconnect with a fresh emulator, which
+    // is exactly the manual restart that has cleared this every time.
+    const HEARTBEAT_GRACE_MS = 240_000; // heartbeat is 60s; allow 4 missed
+    let lastInboundAt = 0;
+    let lastHeartbeatAt = 0;
+    emulator.on("request", (r: { id?: number | string; method?: string }) => {
+      log(`RPC <- ${r.method} id=${r.id}`);
+      if (r.method === "device.status") lastHeartbeatAt = Date.now();
+    });
+    const wedgeTimer = setInterval(() => {
+      if (!imported) return;
+      const now = Date.now();
+      const talking = now - lastInboundAt < HEARTBEAT_GRACE_MS;
+      const beating = now - lastHeartbeatAt < HEARTBEAT_GRACE_MS;
+      // Codex closed / idle => not talking at all => nothing to heal.
+      if (talking && !beating) {
+        log(
+          `control plane stuck: Codex is sending RPCs but no device.status for ` +
+            `${Math.round((now - lastHeartbeatAt) / 1000)}s — resetting the link`,
+        );
+        sock.destroy(); // VHCI reconnects; a fresh emulator clears the state
+      }
+    }, 60_000);
 
     const markConnected = (v: boolean) => {
       if (connected !== v) {
@@ -133,6 +228,7 @@ export function startUsbIpDevice(opts: UsbIpDeviceOptions): { close: () => void 
       sock.write(data && data.length ? Buffer.concat([h, data]) : h);
     }
     const inbound = (frame: Buffer) => {
+      lastInboundAt = Date.now();
       markConnected(true);
       transport.emit("report", frame);
     };
@@ -170,6 +266,7 @@ export function startUsbIpDevice(opts: UsbIpDeviceOptions): { close: () => void 
               activeSock = sock;
               sock.write(Buffer.concat([h, usbDeviceStruct()]));
               imported = true;
+              lastHeartbeatAt = Date.now(); // grace period for a fresh attach
               opts.onAttach(emulator);
               log("-> IMPORT ok — URB mode");
             } else sock.write(h);
@@ -241,9 +338,10 @@ export function startUsbIpDevice(opts: UsbIpDeviceOptions): { close: () => void 
       }
       if (direction === 1) {
         // interrupt IN: give a queued frame or hold the seqnum.
-        if (outQueue.length) {
-          dbg(`  IN seq=${seqnum} deliver queued (q=${outQueue.length - 1})`);
-          retSubmit(seqnum, 0, outQueue.shift());
+        const f = nextFrame();
+        if (f) {
+          dbg(`  IN seq=${seqnum} deliver queued (queued=${queuedFrames()})`);
+          retSubmit(seqnum, 0, f);
         } else {
           pendingIn.push(seqnum);
           dbg(`  IN seq=${seqnum} held (pending=${pendingIn.length})`);
@@ -256,6 +354,7 @@ export function startUsbIpDevice(opts: UsbIpDeviceOptions): { close: () => void 
     }
 
     sock.on("close", () => {
+      clearInterval(wedgeTimer);
       markConnected(false);
       link.dispose();
       if (activeSock === sock) activeSock = null;

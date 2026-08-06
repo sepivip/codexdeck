@@ -19,6 +19,12 @@ import { ensureAttached } from "./ensure-attached.js";
 const BRIGHTNESS = Number(process.env.CODEXDECK_BRIGHTNESS ?? 100);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+// Timestamp every line: these logs are the primary forensics when Codex reports
+// a timeout, and untimestamped lines made an earlier incident much harder to read.
+const ts = () => new Date().toISOString().slice(11, 23);
+const hlog = (...a: unknown[]) => console.log(ts(), "[host]", ...a);
+const herr = (...a: unknown[]) => console.error(ts(), "[host]", ...a);
+
 interface Emulator {
   sendKey(key: string, act?: number, agent?: number | null): void;
   on(event: "lighting", cb: (model: { slots: unknown[] }) => void): void;
@@ -48,8 +54,7 @@ async function main() {
         const plan = planLighting(deckSlots as never, slots as never);
         deckSlots = slots;
         if (plan.renders.length || plan.brightness !== null) {
-          console.log(
-            `[host] lighting: ${plan.renders.length} key(s) re-rendered` +
+          hlog(`lighting: ${plan.renders.length} key(s) re-rendered` +
               (plan.brightness !== null ? `, brightness=${plan.brightness}` : ""),
           );
         }
@@ -57,7 +62,7 @@ async function main() {
         if (plan.brightness !== null) await d.setBrightness(plan.brightness);
       })
       .catch((err) => {
-        console.error("[host] deck write failed:", (err as Error).message);
+        herr("deck write failed:", (err as Error).message);
         loseDeck(); // hot-plug recovery: drop the handle and re-acquire on replug
       });
   };
@@ -89,8 +94,7 @@ async function main() {
         dk.onInput((e) => {
           const detail =
             "delta" in e ? `delta=${e.delta}` : "pressed" in e ? (e.pressed ? "down" : "up") : "";
-          console.log(
-            `[host] input: ${e.kind} #${e.index} ${detail}${current ? "" : " (no codex — dropped)"}`,
+          hlog(`input: ${e.kind} #${e.index} ${detail}${current ? "" : " (no codex — dropped)"}`,
           );
           if (current) mapInput(current, e);
         });
@@ -98,11 +102,11 @@ async function main() {
         deck = dk;
         deckSlots = null; // new handle: re-render every key from scratch
         opening = false;
-        console.log("[host] AKP03E open — bridging lighting + input");
+        hlog("AKP03E open — bridging lighting + input");
         if (latestSlots) applyLighting(latestSlots); // restore the current picture
         return;
       } catch (e) {
-        console.log(`[host] waiting for AKP03E: ${(e as Error).message}`);
+        hlog(`waiting for AKP03E: ${(e as Error).message}`);
         await sleep(delay);
         delay = Math.min(delay * 2, 5000);
       }
@@ -130,12 +134,12 @@ async function main() {
       if (d) chain = chain.then(() => d.clearAll()).catch(() => {});
     },
     onConnected: (connected) =>
-      console.log(`[host] Codex ${connected ? "connected" : "disconnected"}`),
+      hlog(`Codex ${connected ? "connected" : "disconnected"}`),
     // The server is up — this is the exact moment an attach can succeed, so do it
     // now instead of polling. Idempotent; no elevation required.
     onListening: () => void ensureAttached(),
   });
-  console.log("[host] USB/IP server up — waiting for Codex to attach…");
+  hlog("USB/IP server up — waiting for Codex to attach…");
 
   // ---- Acquire the physical deck in the background (non-fatal if absent) ----
   void openDeckWithRetry();
@@ -155,10 +159,10 @@ async function main() {
 
 // Process-level safety nets: keep the USB/IP server alive through transient
 // faults rather than exiting into a supervisor restart flap.
-process.on("uncaughtException", (e) => console.error("[host] uncaught exception (kept alive):", e));
-process.on("unhandledRejection", (e) => console.error("[host] unhandled rejection (kept alive):", e));
+process.on("uncaughtException", (e) => herr("uncaught exception (kept alive):", e));
+process.on("unhandledRejection", (e) => herr("unhandled rejection (kept alive):", e));
 
 main().catch((e) => {
   // Do NOT process.exit here — the USB/IP server may still be serving Codex.
-  console.error("[host] fatal in main():", e);
+  herr("fatal in main():", e);
 });

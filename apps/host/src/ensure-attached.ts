@@ -3,6 +3,9 @@ import { existsSync } from "node:fs";
 import { promisify } from "node:util";
 
 const run = promisify(execFile);
+const ts = () => new Date().toISOString().slice(11, 23);
+const hlog = (...a: unknown[]) => console.log(ts(), "[host]", ...a);
+const herr = (...a: unknown[]) => console.error(ts(), "[host]", ...a);
 
 // Attaching the fabricated device to the usbip-win2 VHCI is what makes Windows
 // enumerate \\?\HID#VID_303A&PID_8360 — the path Codex requires. This is done
@@ -36,7 +39,7 @@ export async function ensureAttached(): Promise<void> {
   if (process.env.CODEXDECK_NO_AUTO_ATTACH === "1") return;
 
   if (!existsSync(USBIP_EXE)) {
-    console.log(`[host] usbip.exe not found at ${USBIP_EXE} — skipping auto-attach ` +
+    hlog(`usbip.exe not found at ${USBIP_EXE} — skipping auto-attach ` +
       `(install usbip-win2, or attach manually: usbip attach -r ${REMOTE} -b ${BUSID})`);
     return;
   }
@@ -44,13 +47,13 @@ export async function ensureAttached(): Promise<void> {
   try {
     const { stdout } = await run(USBIP_EXE, ["port"], { timeout: TIMEOUT_MS, windowsHide: true });
     if (DEVICE_RE.test(stdout)) {
-      console.log("[host] virtual Codex Micro already attached");
+      hlog("virtual Codex Micro already attached");
       return;
     }
   } catch (e) {
     // `usbip port` failing (driver missing/unreachable) is not fatal — try the
     // attach anyway and let its own error reporting speak.
-    console.log(`[host] could not query usbip ports: ${(e as Error).message}`);
+    hlog(`could not query usbip ports: ${(e as Error).message}`);
   }
 
   try {
@@ -58,10 +61,9 @@ export async function ensureAttached(): Promise<void> {
       timeout: TIMEOUT_MS,
       windowsHide: true,
     });
-    console.log(`[host] attached virtual Codex Micro: ${(stdout || stderr).trim()}`);
+    hlog(`attached virtual Codex Micro: ${(stdout || stderr).trim()}`);
   } catch (e) {
-    console.error(
-      `[host] auto-attach failed: ${(e as Error).message.trim()} — ` +
+    herr(`auto-attach failed: ${(e as Error).message.trim()} — ` +
         `the VHCI driver will retry on its own; or run: usbip attach -r ${REMOTE} -b ${BUSID}`,
     );
   }
