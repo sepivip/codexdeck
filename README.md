@@ -117,7 +117,8 @@ docs/            design specs, plans, and the autostart runbook
 
 ```
 pnpm install
-pnpm -r test        # ~70 unit tests across the packages
+pnpm test           # 89 unit tests across the six workspace packages
+pnpm typecheck      # tsc --noEmit over apps/host, apps/web, driver, protocol
 ```
 
 ## Credits & license

@@ -12,6 +12,7 @@ import net from "node:net";
 import { EventEmitter } from "node:events";
 import { CodexMicroEmulator } from "@codexdeck/emulator/emulator.js";
 import { Link } from "@codexdeck/emulator/link.js";
+import { createWedgeClocks, WEDGE_TICK_MS } from "./wedge.js";
 
 // Loopback only: matches `usbip attach -r 127.0.0.1`, keeps the fabricated device
 // off the LAN, and avoids a boot-time Windows Firewall prompt that would stall an
@@ -181,35 +182,24 @@ export function startUsbIpDevice(opts: UsbIpDeviceOptions): { close: () => void 
     // Always-on RPC trace: when Codex reports "Request timed out", this line is
     // the difference between knowing and guessing.
     //
-    // It also gives us a wedge detector. A healthy Codex polls `device.status`
-    // every 60s. A wedged one never gets that far: it retries `v.oai.rgbcfg`,
+    // It also feeds the wedge detector. A wedged Codex retries `v.oai.rgbcfg`,
     // times out after 10s, logs "Codex Micro control-plane initialization
     // failed", closes the HID handle and starts over — forever, until something
-    // resets the link. So "Codex is clearly talking to us, but we have not seen a
-    // device.status heartbeat in minutes" is an unambiguous stuck control plane.
-    // Dropping the socket makes the VHCI reconnect with a fresh emulator, which
-    // is exactly the manual restart that has cleared this every time.
-    const HEARTBEAT_GRACE_MS = 240_000; // heartbeat is 60s; allow 4 missed
-    let lastInboundAt = 0;
-    let lastHeartbeatAt = 0;
+    // resets the link. Dropping the socket makes the VHCI reconnect with a fresh
+    // emulator, which is exactly the manual restart that has cleared this every
+    // time. wedge.ts owns the clocks and the timing rules; this layer only
+    // reports events into them.
+    const clocks = createWedgeClocks();
     emulator.on("request", (r: { id?: number | string; method?: string }) => {
       log(`RPC <- ${r.method} id=${r.id}`);
-      if (r.method === "device.status") lastHeartbeatAt = Date.now();
+      clocks.onRequest(r.method, Date.now());
     });
     const wedgeTimer = setInterval(() => {
-      if (!imported) return;
-      const now = Date.now();
-      const talking = now - lastInboundAt < HEARTBEAT_GRACE_MS;
-      const beating = now - lastHeartbeatAt < HEARTBEAT_GRACE_MS;
-      // Codex closed / idle => not talking at all => nothing to heal.
-      if (talking && !beating) {
-        log(
-          `control plane stuck: Codex is sending RPCs but no device.status for ` +
-            `${Math.round((now - lastHeartbeatAt) / 1000)}s — resetting the link`,
-        );
-        sock.destroy(); // VHCI reconnects; a fresh emulator clears the state
-      }
-    }, 60_000);
+      const verdict = clocks.verdict(Date.now());
+      if (!verdict) return;
+      log(`control plane stuck: ${verdict.reason} — resetting the link`);
+      sock.destroy(); // VHCI reconnects; a fresh emulator clears the state
+    }, WEDGE_TICK_MS);
 
     const markConnected = (v: boolean) => {
       if (connected !== v) {
@@ -228,7 +218,7 @@ export function startUsbIpDevice(opts: UsbIpDeviceOptions): { close: () => void 
       sock.write(data && data.length ? Buffer.concat([h, data]) : h);
     }
     const inbound = (frame: Buffer) => {
-      lastInboundAt = Date.now();
+      clocks.onInbound(Date.now());
       markConnected(true);
       transport.emit("report", frame);
     };
@@ -266,7 +256,7 @@ export function startUsbIpDevice(opts: UsbIpDeviceOptions): { close: () => void 
               activeSock = sock;
               sock.write(Buffer.concat([h, usbDeviceStruct()]));
               imported = true;
-              lastHeartbeatAt = Date.now(); // grace period for a fresh attach
+              clocks.onImport(); // starts nothing but the detector's eligibility
               opts.onAttach(emulator);
               log("-> IMPORT ok — URB mode");
             } else sock.write(h);

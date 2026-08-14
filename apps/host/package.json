@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "tsx src/host.ts"
+    "start": "tsx src/host.ts",
+    "test": "node --import tsx --test test/*.test.mjs"
   },
   "dependencies": {
     "@claudedeck/driver": "workspace:*",
