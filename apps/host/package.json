@@ -10,10 +10,11 @@
     "@claudedeck/protocol": "workspace:*",
     "@codexdeck/emulator": "workspace:*",
     "@codexdeck/lighting": "workspace:*",
-    "node-hid": "^3.1.2",
-    "jpeg-js": "^0.4.4"
+    "jpeg-js": "^0.4.4",
+    "node-hid": "^3.1.2"
   },
   "devDependencies": {
+    "@types/node": "^22.20.1",
     "tsx": "^4.19.2"
   }
 }

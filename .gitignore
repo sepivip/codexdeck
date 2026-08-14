@@ -9,7 +9,9 @@ build/
 
 # logs / runtime
 *.log
-shim.log
+# shim.log plus its rotated/suffixed variants (shim.log.pre-diag etc), which
+# `*.log` does not match since they do not end in .log
+shim.log*
 codex-micro-*.sock
 # default bridge capture output (bin/bridge.js); captures/ artifacts are committed intentionally
 /capture.jsonl

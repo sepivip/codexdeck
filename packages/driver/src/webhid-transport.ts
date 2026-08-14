@@ -1,3 +1,8 @@
+// WebHID types travel with the file, not with the consumer's tsconfig: this
+// module is re-exported from the package barrel, so the Node host compiles it
+// too even though it only ever uses NodeHidTransport. Without this the host's
+// program has no HIDDevice and every reference here cascades into implicit any.
+/// <reference types="w3c-web-hid" />
 import type { Transport } from './transport.js';
 import { REPORT_ID } from '@claudedeck/protocol';
 

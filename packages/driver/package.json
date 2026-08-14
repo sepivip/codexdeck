@@ -1,7 +1,17 @@
 {
-  "name": "@claudedeck/driver", "version": "0.0.0", "type": "module",
-  "main": "src/index.ts", "types": "src/index.ts",
-  "dependencies": { "@claudedeck/protocol": "workspace:*" },
-  "scripts": { "test": "vitest run" },
-  "devDependencies": { "vitest": "^2.1.0" }
+  "name": "@claudedeck/driver",
+  "version": "0.0.0",
+  "type": "module",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "dependencies": {
+    "@claudedeck/protocol": "workspace:*"
+  },
+  "scripts": {
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/w3c-web-hid": "^1.0.7",
+    "vitest": "^2.1.0"
+  }
 }

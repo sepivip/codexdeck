@@ -16,6 +16,7 @@
   "license": "MIT",
   "scripts": {
     "test": "pnpm -r test",
+    "typecheck": "tsc --noEmit -p apps/host && tsc --noEmit -p apps/web && tsc --noEmit -p packages/driver && tsc --noEmit -p packages/protocol",
     "bridge": "node packages/bridge/bin/bridge.js"
   },
   "pnpm": {
@@ -23,5 +24,8 @@
       "node-hid",
       "esbuild"
     ]
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
   }
 }
